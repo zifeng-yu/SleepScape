@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,21 @@ def check_tree(tree, revision):
             raise ValueError(f"Reserved runtime path in commit: {name}")
 
 
+def own_public_files(repository):
+    """Adopt only Git-tracked paths and their parent directories."""
+    tracked = git("ls-files", "-z", cwd=repository).split("\0")
+    paths = set()
+    for name in filter(None, tracked):
+        entry = Path(name)
+        paths.add(APP / entry)
+        paths.update(APP / parent for parent in entry.parents if parent != Path("."))
+    owner = APP.stat()
+    for path in paths:
+        info = path.lstat()
+        if (info.st_uid, info.st_gid) != (owner.st_uid, owner.st_gid):
+            os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
+
+
 def adopt(revision):
     """Attach repository metadata only after existing tracked files match the baseline."""
     if (APP / ".git").exists():
@@ -79,6 +95,7 @@ def adopt(revision):
         git("read-tree", revision, cwd=tree)
         metadata = tree / ".git"
         git("--git-dir", str(metadata), "--work-tree", str(APP), "diff", "--quiet", "HEAD", "--")
+        own_public_files(tree)
         metadata.chmod(0o700)
         metadata.rename(APP / ".git")
 
@@ -100,11 +117,21 @@ def preflight(env):
 
 def prepare(revision):
     env = ENVIRONMENTS / revision
+    pending = ENVIRONMENTS / (".building-" + revision)
+    if pending.is_file():
+        # A killed build may leave a partial environment. Only discard our own
+        # unfinished candidate, never the environment serving the application.
+        if env.resolve() == (APP / ".venv").resolve():
+            raise ValueError("Incomplete marker on the active environment")
+        if env.exists():
+            shutil.rmtree(env)
+        pending.unlink()
     if env.exists():
         preflight(env)
         return env
-    env.mkdir()
+    pending.touch(exist_ok=False)
     try:
+        env.mkdir()
         with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
             build = Path(tmp)
             archive = build / "source.tar"
@@ -113,6 +140,9 @@ def prepare(revision):
             run(
                 UV,
                 "export",
+                "--python",
+                PYTHON,
+                "--no-python-downloads",
                 "--locked",
                 "--no-dev",
                 "--no-emit-project",
@@ -140,8 +170,11 @@ def prepare(revision):
             run(UV, "pip", "install", "--python", python, "--no-deps", wheel, cwd=build)
         preflight(env)
     except BaseException:
-        shutil.rmtree(env)
+        if env.exists():
+            shutil.rmtree(env)
         raise
+    finally:
+        pending.unlink(missing_ok=True)
     return env
 
 
@@ -251,6 +284,8 @@ def deploy(revision, baseline):
     old_env = live.resolve() if live.is_symlink() else ENVIRONMENTS / old
     if old == target and live.is_symlink() and old_env == ENVIRONMENTS / target:
         preflight(old_env)
+        if state(WEB) != "active":
+            run("systemctl", "start", WEB)
         healthy()
         install_updater()
         print(f"Already running {target}")
@@ -265,16 +300,15 @@ def deploy(revision, baseline):
     with pause_timers():
         if database.is_file():
             save_backup()
-        git("checkout", "--quiet", "--detach", "--no-overwrite-ignore", target)
-        switched = False
         try:
+            git("checkout", "--quiet", "--detach", "--no-overwrite-ignore", target)
             switch_env(candidate, old_env)
-            switched = True
             preflight(live)
             run("systemctl", "restart", WEB)
             healthy()
             install_updater()
         except BaseException:
+            switched = live.is_symlink() and live.resolve() == candidate
             if switched:
                 if had_env:
                     switch_env(old_env, candidate)
@@ -298,6 +332,12 @@ def main():
         parser.error("run on the SleepScape server as root")
     os.umask(0o022)
     os.environ["GIT_TERMINAL_PROMPT"] = "0"
+
+    def interrupt(signum, _frame):
+        raise InterruptedError(f"Deployment interrupted by signal {signum}")
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
     ENVIRONMENTS.mkdir(mode=0o755, exist_ok=True)
     with (TOOLS / ".release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

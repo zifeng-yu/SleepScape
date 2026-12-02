@@ -48,7 +48,9 @@ def installation(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "save_backup", lambda: None)
     monkeypatch.setattr(release, "healthy", lambda: None)
     monkeypatch.setattr(
-        release, "state", lambda unit: "active" if unit.endswith(".timer") else "inactive"
+        release,
+        "state",
+        lambda unit: "active" if unit.endswith(".timer") or unit == release.WEB else "inactive",
     )
     calls = []
     runner = release.run
@@ -168,3 +170,41 @@ def test_first_start_on_a_new_host(installation):
     (release.APP / ".venv").unlink()
     release.deploy(target, old)
     assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / target
+
+
+def test_current_release_starts_a_stopped_web_service(installation, monkeypatch):
+    old, target, calls = installation
+    release.deploy(target, old)
+    calls.clear()
+    monkeypatch.setattr(release, "state", lambda unit: "inactive")
+    release.deploy(target, None)
+    assert calls == [("systemctl", "start", release.WEB)]
+
+
+def test_partial_build_recovery_preserves_active_environment(tmp_path, monkeypatch):
+    envs = tmp_path / "envs"
+    envs.mkdir()
+    active = envs / ("a" * 40)
+    active.mkdir()
+    (tmp_path / ".venv").symlink_to(active)
+    monkeypatch.setattr(release, "APP", tmp_path)
+    monkeypatch.setattr(release, "TOOLS", tmp_path)
+    monkeypatch.setattr(release, "ENVIRONMENTS", envs)
+    marker = envs / (".building-" + active.name)
+    marker.touch()
+    with pytest.raises(ValueError, match="active environment"):
+        release.prepare(active.name)
+    assert active.exists() and marker.exists()
+    unused = envs / ("b" * 40)
+    unused.mkdir()
+    (unused / "partial").touch()
+    (envs / (".building-" + unused.name)).touch()
+
+    def interrupted(*args, **kwargs):
+        assert not (unused / "partial").exists()
+        raise InterruptedError("cancelled")
+
+    monkeypatch.setattr(release, "run", interrupted)
+    with pytest.raises(InterruptedError, match="cancelled"):
+        release.prepare(unused.name)
+    assert not unused.exists() and active.exists()

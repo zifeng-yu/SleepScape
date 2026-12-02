@@ -31,7 +31,7 @@ def main() -> None:
     names = ARTIFACTS + (DEVELOPMENT_DEPENDENCIES if args.include_dev_deps else ())
     targets = [ROOT / name for name in names]
     # Deliberately never walk data/, .secrets/, .venv/ or .git/.
-    for name in ("src", "tests", "tools"):
+    for name in ("src", "tests", "tools", "deploy"):
         directory = ROOT / name
         if not directory.is_dir() or directory.is_symlink():
             continue
