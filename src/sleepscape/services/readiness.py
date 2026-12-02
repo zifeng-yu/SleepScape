@@ -1,13 +1,13 @@
 """Read-only dual-source evaluation and explicit local check persistence; no model calls."""
 
 import hashlib
-import json
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 from sleepscape.config import Settings
 from sleepscape.domain.analysis_readiness import evaluate_readiness
 from sleepscape.domain.daily import instant, schedule, window
+from sleepscape.json_codec import canonical_json
 from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.services.environment_views import EnvironmentViewService
 from sleepscape.services.views import DashboardService
@@ -62,14 +62,7 @@ def _fingerprint(night, environment, result):
         "quality_state": result["quality_state"],
         "warnings": result["warnings"],
     }
-    raw = json.dumps(
-        _semantic(source),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    return hashlib.sha256(canonical_json(_semantic(source)).encode()).hexdigest()
 
 
 def _environment(settings, reader, night, clock):

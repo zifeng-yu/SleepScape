@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import UUID
 
 from sleepscape.domain.analysis_readiness import READABLE_COVERAGE_POLICIES
+from sleepscape.json_codec import canonical_json
 from sleepscape.storage.repository import secure_database_files
 from sleepscape.storage.schema import check_optional_ddl, fact_database
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
@@ -157,12 +158,6 @@ def _uuid(value) -> str:
         return str(UUID(value))
     except ValueError:
         _fail("analysis_run_id_invalid")
-
-
-def _json(value) -> str:
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
 
 
 def _bounded_json(value, *, depth=0, budget=None) -> None:
@@ -460,7 +455,7 @@ def _validate_payload(value: dict) -> tuple[str, str]:
             _fail()
         if coverage:
             _validate_coverage_summaries(value)
-        encoded = _json(value)
+        encoded = canonical_json(value)
         if len(encoded.encode("utf-8")) > MAX_RESULT_BYTES:
             _fail()
         return encoded, checked_at

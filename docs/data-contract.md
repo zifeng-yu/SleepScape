@@ -20,8 +20,7 @@
 | 日常活动摘要 | wellness activity summary中的时段与指标 | 不代替正式运动列表，不保证午睡或体动细节 |
 
 完整压力时序、独立呼吸时序、训练准备度、恢复时间和完整体动曲线不是当前已支持能力。
-`recoveryHeartRate`也不是恢复时间。环境首版采集温度、湿度、光照、相对声音汇总和事件；
-选型、采样和上传合同见下文“环境采集合同”；已有USB桌面短采及正式卧室联网记录，按各自测量档案保留，备用移动电源独立短采已通过，常驻供电连续三晚及其间白天的覆盖与缺样已核验，备用电源续航和更长期覆盖仍待验收，具体证据见核验报告。
+`recoveryHeartRate`也不是恢复时间。分钟汇总与声音事件见[环境采集合同](#环境采集合同)，独立认证的回听片段见[声音事件回听](#声音事件回听)。设备与供电实测见[核验报告](verification.md)。
 
 ## 来源、标准化和修订
 
@@ -121,7 +120,7 @@ SpO2的 `native` 与 `hourly_average` 使用不同序列类型和记录键，不
 
 逐夜和七日请求使用同一逐晚观测格式。七日发送 `window` 和按实际日期连续排列的 `nights`，截止日是窗口边界。归档证据保留 `target_date` 以兼容既有记录。短窗口只提供已有日期。每晚携带睡眠起止 UTC、佳明与环境指标及单位、相对声音事件摘要和检测状态、质量及限制、可选晨起睡感。复盘额外携带匿名环境测量组，供模型辨别哪些夜晚的环境可以比较。个人身份、位置、音频、活动标题、凭据和自由文本均排除。输入上限 24 KiB，消息总量上限 32 KiB。
 
-两类报告共用[模型回答 Schema](../src/sleepscape/resources/sleep-analysis.schema.json) 的 `model_output`。模型写整体判断 `summary.text`、佳明解读 `garmin`、环境解读 `environment`、可空的睡感解读 `feeling`、可能原因列表 `possible_reasons`、可空的跨夜比较 `comparison`。每日提示要求比较填空，七日提示要求从全窗数据归纳规律和例外。所有正文均由模型给出，只以 JSON Schema 验收。历史报告保留发布时的正文和证据。
+两类报告共用[模型回答 Schema](../src/sleepscape/resources/sleep-analysis.schema.json) 的 `model_output`。模型写整体判断 `summary.text`、佳明解读 `garmin`、环境解读 `environment`、可空的睡感解读 `feeling`、可能原因列表 `possible_reasons`、可空的跨夜比较 `comparison`。逐夜请求要求 `comparison` 填 `null`，七日提示要求从全窗数据归纳规律和例外。所有正文均由模型给出，只以 JSON Schema 验收。历史报告保留发布时的正文和证据。
 
 ### 请求、状态及持久化
 
@@ -240,7 +239,7 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 `db-backup`在线复制SQLite到新UUID文件，核验完整性、外键和raw；`db-restore-check`只在临时目录恢复检查，不覆盖运行库。
 两者成功写私有`backup-status.json`，仅含`last_success_at/status="verified"/record_count`；状态API只返回`state/last_success_at`。
 这只表示该次手动SQLite备份的最近核验成功，不证明副本离机、已加密或当前仍存在。
-P6成套备份、受控保留、磁盘准入和路径/SSH导出已实现，云端04:00定时器已启用；它们使用独立的维护状态合同，不由此处的`backup-status.json`推断。手动SQLite备份不参与自动删除；离机目标尚未配置，具体合同见下文[自动维护运行合同](#自动维护运行合同p6)。
+成套备份、保留、容量准入与路径/SSH 导出使用独立的[自动维护运行合同](#自动维护运行合同p6)。手动 SQLite 备份不参与自动删除。
 
 ## 环境采集合同
 
@@ -405,10 +404,10 @@ DFRobot旧资料中的0.0036 lx/count以及旧库系数不作为当前实现参�
 新注册的VEML7700档案必须包含完整两对象。C008-C 固件 0.2.0、0.3.0 和 0.4.0 的档案均核对表中固定参数；不能登记另一套虽数学自洽却不符刷入程序的增益、量程或总线参数。接收端按已登记档案验证有效光照范围及低光标记一致性；历史无光照配置对象的记录不套用新阈值，缓存中已写入的质量标记不被新固件追溯重算。
 更换硬件、光照档位或摆位必须使用新的`measurement_profile_id`；旧档案和已采数据属于历史证据，不能作为旧版程序清理。
 
-### 相对声音事件（工程默认，待真机验证）
+### 相对声音事件（工程默认参数）
 
 `event`记录只描述相对声音变化，不识别人声、打鼾或声源，不输出导致觉醒的结论。
-事件算法使用固定版本和以下默认参数；这些阈值是为实现和验收制定的工程规则，**不是科学证实的睡眠影响阈值**。
+以下工程参数定义事件检测，不用于判断睡眠所受影响。实机的触发、漏检与可辨性见[已知声源对照](verification.md#设备选片方案核验2026-11-24)。
 
 1. 使用当前1秒窗口之前最近60个有效、有限dBFS的1秒窗口中位数作为背景值，不把当前窗口放入自身基线；启动先积累60个有效窗口，期间不产生事件。缺失窗口不补0；至少需要60秒，存在缺失时暖机时间更长。
 2. 当前值相对背景升高至少10 dB开始，开始时冻结本次事件的背景值；至少一个有效1秒窗口才能形成事件。事件期间继续维护滚动历史，下一事件重新取当时背景。
@@ -472,7 +471,7 @@ GET /api/v1/nights/{D}/analysis沿用访问保护、日期边界及no-store；�
 | report | 可用的已发布报告白名单或null；字段如下 |
 | notice | 固定说明：生成时证据不改写，刷新不调用模型 |
 
-report包含night_date、generated_at、model_ref、prompt_version、input_quality_state、source_changed及source_changed_reasons。content为已校验输出去掉私有input_hash后的对象；evidence仅facts/timeline/events；required_limitations保留生成时限制。公开结果不返回完整模型输入、Prompt、内部input_id/attempt_id/request_id、私有指纹、设备身份或模型配置地址。
+report包含night_date、generated_at、model_ref、prompt_version、input_quality_state、source_changed及source_changed_reasons。content为已校验输出去掉私有input_hash后的对象；evidence 包含 facts、timeline、events，生成时已有睡感时另含 morning_feeling；required_limitations保留生成时限制。公开结果不返回完整模型输入、Prompt、内部input_id/attempt_id/request_id、私有指纹、设备身份或模型配置地址。
 
 source_changed为true/false/null。true表示当前来源指纹已不同；若生成时的完整性策略已更新，安全原因标记为readiness_policy_changed。null及current_data_unavailable表示无法比较，不能冒称未改变。已发布报告读取优先，当前数据暂不可用仍保留可用原结论；原报告损坏时明确unavailable，不展示未验证文本。生成时间与当前检查时间分别显示，报告质量不覆盖当前数据质量。
 
@@ -521,7 +520,7 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 ## 睡眠分析合同
 
-当前实现分级资格、同快照、N日复查/审计、最小输入、模型调用、唯一报告与来源变化提示。[包内JSON合同](../src/sleepscape/resources/sleep-analysis.schema.json)是当前发送输入与生成输出的唯一机器结构；检查结果仍由其独立合同维护，不混为模型输入。
+逐夜报告按完整性检查资格取证。[包内合同](../src/sleepscape/resources/sleep-analysis.schema.json)定义归档输入、回答和报告结构。实际发送前，程序从归档输入取出[逐晚观测](../src/sleepscape/domain/weekly_review.py)，逐夜请求的 user 消息只含 `target_date` 与单晚的 `nights`。七日请求格式见[复盘输入与输出](#输入与输出)。
 
 ### 双源完整性门槛
 
@@ -572,13 +571,13 @@ data_state为waiting_data/ready/expired_unanalyzed。当前上海日往前含今
 
 三表已经纳入SQLite及成套备份的结构、载荷摘要和引用核验；无三表的既有有效备份仍可恢复，半套/错误版本/损坏引用明确失败。持久审计没有默认自动删除策略，长期增长须计入磁盘和备份预算。
 
-检查source_fingerprint代表本次使用的稳定来源和完整性语义，排除抓取/接收/检查时间及无事实变化的索引版本。报告服务在该指纹上加入同快照30日基线的稳定来源/质量，形成报告来源指纹；两者都私有，不能与发送input_hash混用。
+完整性检查的 `source_fingerprint` 概括该夜来源和质量，排除抓取、接收、检查时刻及无事实变化的索引版本。当前逐夜报告另将取证时已有的晨起睡感计入报告来源指纹。对旧版逐夜报告重核来源时，才读取其原指纹使用的前 30 晚基线。Garmin 昨日负荷的 30 日比较仍按[负荷合同](#负荷和睡眠日期关联)计算。来源指纹与输入摘要分别保存。
 
 ### 状态、发布与持久化
 
 数据资格与执行分离。只有自动窗口内ready才构造发送输入；模型配置、自动开关、独立锁、容量和请求/业务预算另检查。CLI显式--date只能位于当前配置N日内，analysis-check仍可检查更旧日期。日任务释放Garmin采集锁后检查并尝试报告，不在Garmin适配器或Web GET中外呼。
 
-当前按2026-11-18用户指令使用qwen3.8-max并沿用私有URL/Key；这是模型配置变更，不改变输入/输出合同或发布门槛。配置指纹与返回模型名须核对，旧模型的连接证据不能继承到新配置；实际报告保留生成当时的模型元数据。
+配置指纹与返回模型名须核对，旧模型的连接证据不能继承到新配置；实际报告保留生成当时的模型元数据。
 
 每个上海自然日共享P1最多30个持久物理请求占位，包含合成连接和真实报告，失败/超时/中断不退还。每个night_date跨所有input_hash和执行日期累计最多10次报告尝试，历史尝试继续计数；换输入、换日或重启均不清零。优先今日，再处理窗口内最早合格夜晚，不再额外限制每天不同夜晚数量。成功发布立即停止，该夜后续自动任务跳过；达到10次仍未成功则后续预检返回blocked_attempts，没有重置CLI。可重试网络错误与结构纠错共用夜晚剩余次数及每日总额度；Retry-After≤30秒可等待，较长留待后续且不得提前；认证/权限/模型能力错误停止本轮，不通过删审计重置。最后一次失败仍保留failed及原错误码，不能以稍后的blocked_attempts掩盖本次失败。
 
@@ -593,7 +592,7 @@ data_state为waiting_data/ready/expired_unanalyzed。当前上海日往前含今
 
 显式重读使用可选表 `sleep_analysis_revisions`，引用首份报告的归属日和本次独立成功尝试，同样校验输入、正文、模型元数据、摘要与外键。事务内核对预期当前报告后追加一条不可改删的修订；详情和历史读取最近提交的修订。只有新 Prompt 的显式单夜重读可发布修订，每次至多一次物理请求，计入既有预算。失败时仍展示上次成功报告。恢复核验逐份检查原报告和全部修订。
 
-尝试终态为complete、failed、discarded_input_changed、discarded_already_published或abandoned；长期报告表仅存成功正文，独立私有诊断见下节。业务请求ID仅用于关联共享预算，不公开。模型元数据长期保留实际model ID、finish_reason、白名单usage和耗时；不因共享model-runtime账本裁剪至30日而丢失。 成功结果若经过单层传输处理，可额外保存transport_normalization=json_string_envelope或single_object_array，分别表示字符串包装解析或单对象数组取出；仅允许这两个可选值，无处理时省略，既有缺该字段的合法元数据继续核验。长期表不保存原始包装或失败响应。输入schema_hash为64位十六进制摘要，与prompt_hash及配置一起参与幂等身份/恢复校验；不保存第二份Schema文本。未知费用不编造。
+尝试终态为complete、failed、discarded_input_changed、discarded_already_published或abandoned；长期报告表仅存成功正文，独立私有诊断见[模型请求与响应日志](#私有模型请求与响应日志)。业务请求ID仅用于关联共享预算，不公开。模型元数据长期保留实际model ID、finish_reason、白名单usage和耗时；不因共享model-runtime账本裁剪至30日而丢失。 成功结果若经过单层传输处理，可额外保存transport_normalization=json_string_envelope或single_object_array，分别表示字符串包装解析或单对象数组取出；仅允许这两个可选值，无处理时省略，既有缺该字段的合法元数据继续核验。长期表不保存原始包装或失败响应。输入schema_hash为64位十六进制摘要，与prompt_hash及配置一起参与幂等身份/恢复校验；不保存第二份Schema文本。未知费用不编造。
 
 sleep-analysis-prepare先在线备份并临时恢复核验，再显式创建报告表；启动/GET/daily-run无隐式迁移。入库有容量准入和私有权限，输入上限24KiB、输出上限256KiB；读取/恢复重新校验结构、规范hash、业务字段和引用。无可选报告表的旧有效备份仍可恢复；半套表、错误hash、孤立引用、终态/发布矛盾或同一尝试重复发布均失败，不自动修复旧审计。
 
@@ -607,7 +606,7 @@ sleep-analysis-prepare先在线备份并临时恢复核验，再显式创建报�
 
 输入摘要由规范 JSON 计算，排除读取时间和展示暂态。已发布输入、模型回答和质量元数据各有对应存储校验。来源指纹仅用于发现事实修订，历史报告沿用其生成时快照。旧格式复盘和新输入无法直接比对时返回变化未知。
 
-[逐夜提示](../src/sleepscape/resources/sleep-analysis-system.txt)和[七日附加提示](../src/sleepscape/resources/sleep-review-system.txt)由程序加载并附相同回答 Schema。模型返回的格式校验见[复盘输入与输出](#输入与输出)。程序补入日期、输入摘要及质量等存储元数据，报告标记为 `sleep-interpretation-1`。结构合法后直接接受模型所写内容。有限 JSON 包装兼容、字节预算、模型拒答和传输错误处理沿用模型协议。
+[逐夜提示](../src/sleepscape/resources/sleep-analysis-system.txt)和[七日提示](../src/sleepscape/resources/sleep-review-system.txt)由程序加载并附相同回答 Schema。模型返回的格式校验见[复盘输入与输出](#输入与输出)。程序补入日期、输入摘要及质量等存储元数据，报告标记为 `sleep-interpretation-1`。结构合法后直接接受模型所写内容。有限 JSON 包装兼容、字节预算、模型拒答和传输错误处理沿用模型协议。
 
 ## 声音事件回听
 

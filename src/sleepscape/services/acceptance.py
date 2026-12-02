@@ -17,18 +17,13 @@ from tempfile import TemporaryDirectory
 from sleepscape.config import Settings
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
 from sleepscape.domain.normalize import normalize
+from sleepscape.json_codec import canonical_json
 from sleepscape.storage import Repository
 
 FRESHNESS_LIMIT_SECONDS = 24 * 60 * 60
 _TABLES = ("runs", "raw_snapshots", "normalized_records", "requests")
 _SUCCESS = {"ok", "partial", "empty"}
 _RUN_STATES = {"running", "completed", "partial", "failed", "interrupted"}
-
-
-def _canonical(value) -> str:
-    return json.dumps(
-        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-    )
 
 
 def _record_map(rows) -> dict:
@@ -42,7 +37,7 @@ def _record_map(rows) -> dict:
             item["data"] = json.loads(item.pop("data_json"))
         item.pop("snapshot_id", None)
         identity = (item["resource"], item["kind"], item["key"])
-        result[identity] = _canonical(item)
+        result[identity] = canonical_json(item)
     return result
 
 

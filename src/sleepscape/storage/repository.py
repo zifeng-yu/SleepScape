@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from sleepscape.domain.models import DataRequest, FetchResult, JsonValue, NormalizedBatch
+from sleepscape.json_codec import canonical_json
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -72,12 +73,6 @@ CREATE INDEX IF NOT EXISTS requests_scope ON requests(resource, start_date, end_
 """
 
 
-def _json(value: Any) -> str:
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-
-
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -127,14 +122,14 @@ class Repository:
         with self._connection:
             self._connection.execute(
                 "INSERT INTO runs (id, started_at, status, plan_json) VALUES (?, ?, ?, ?)",
-                (run_id, _now(), "running", _json(plan)),
+                (run_id, _now(), "running", canonical_json(plan)),
             )
         secure_database_files(self.data_dir)
         return run_id
 
     def save_snapshot(self, run_id: str, result: FetchResult, batch: NormalizedBatch) -> dict:
         request = result.request
-        payload = _json(result.payload).encode("utf-8")
+        payload = canonical_json(result.payload).encode("utf-8")
         content_hash = hashlib.sha256(payload).hexdigest()
         valid = batch.metrics.get("payload_shape_valid", True) is not False
         issues = [
@@ -234,7 +229,7 @@ class Repository:
                     record["key"],
                     record.get("date"),
                     record.get("timestamp"),
-                    _json(record["data"]),
+                    canonical_json(record["data"]),
                     request.key,
                     snapshot_id,
                     fetched_at,
@@ -272,8 +267,8 @@ class Repository:
                 error_code,
                 snapshot_id,
                 record_count,
-                _json(issues or []),
-                _json(metrics or {}),
+                canonical_json(issues or []),
+                canonical_json(metrics or {}),
             ),
         )
 
@@ -294,7 +289,7 @@ class Repository:
         with self._connection:
             cursor = self._connection.execute(
                 "UPDATE runs SET finished_at = ?, status = ?, summary_json = ? WHERE id = ?",
-                (_now(), status, _json(summary), run_id),
+                (_now(), status, canonical_json(summary), run_id),
             )
             if cursor.rowcount != 1:
                 raise ValueError("Unknown collection run")

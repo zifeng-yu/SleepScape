@@ -1,8 +1,6 @@
 # 可替换模型连接层方案
 
-更新：2026-11-20。通用连接、受监督调用和持久预算由 P1 维护。逐夜和 7 日复盘通过同一配置、适配器和上海自然日预算运行，业务重试及证据见[LLM 方案](llm.md)。模型地址和密钥留在私有配置。
-
-采集、维护与完整性检查独立运行。P4报告业务复用本层协议和共享预算；日任务在自动开关开启后处理合格且尚未发布的夜晚，GET和单独analysis-check不调用模型。用户已确认现有私有配置用于本机测试及云端每日09:00调用；公开套餐说明另列于下。
+逐夜与七日任务共用模型配置、适配器和上海自然日预算。合格夜晚在启用自动开关后才会进入报告阶段，采集和维护可独立运行。模型地址及 Key 保存在私有配置。取证及发布见[睡眠解读方案](llm.md)。
 
 ## 参考与分层
 
@@ -21,7 +19,7 @@
 | `services/model_health.py` | 离线状态与显式合成能力核验，不生成睡眠报告 |
 | `storage/model_runtime.py` | 独立进程锁、原子持久占位、共享每日请求预算和白名单核验元数据 |
 
-现有`domain/models.py`是Garmin领域数据模型，保持用途。新`models/`仅封装远端模型连接，不读取数据库、不决定睡眠结论、不放Prompt、不调度、不写报告。依赖方向为`services → domain/models/storage`，其中domain与storage不反向依赖模型客户端。
+`domain/models.py` 定义 Garmin 数据。`models/` 负责模型通信，睡眠证据、Prompt 选择、重试及报告存储由调用方负责。
 
 ## 配置合同
 
@@ -39,11 +37,11 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 错误公开稳定代码、可选 HTTP 状态和 Retry-After。Schema 错误按校验关键词或报告位置归入固定类别，保留历史业务错误码。HTTP 401、403、404、429 及指定 5xx 分别分类，已识别的 HTTP 400 结构化输出能力错误映射为 `capability_unavailable`。具体代码见[模型协议](../../src/sleepscape/models/base.py)。
 
-模型名按 `configs/models.toml` 中的显式映射核对，未知别名返回 `model_mismatch`。此前更换模型的运行记录见[验收报告](../verification.md)。
+适配器按 [models.toml](../../configs/models.toml) 的映射核对返回模型名，未知别名返回 `model_mismatch`。
 
-使用Chat Completions、非流式；response_mode决定明确的请求协议，不因某次失败自动切换。当前项目配置选择json_object，请求response_format={"type":"json_object"}，它只约束JSON语法，不保证字段类型或业务正确。 发出前要求system/user至少一条含不区分大小写的JSON字样，模型返回Schema说明已满足；缺少时本地拒绝请求。配置为json_schema时，才发送response_format.type=json_schema、strict=true及兼容投影；不支持时返回capability_unavailable。两种模式使用相同模型、私有URL/Key和完整本地发布校验。阿里云严格模式不支持部分Schema关键字，而JSON Object本身不承诺Schema一致性。[官方结构化输出说明](https://help.aliyun.com/zh/model-studio/qwen-structured-output)
+适配器使用非流式 Chat Completions。配置为 `json_object` 时发送 `response_format={"type":"json_object"}`，发出前要求至少一条 system/user 消息含不区分大小写的 JSON 字样。配置为 `json_schema` 时发送严格模式的 Schema 投影，服务端拒绝该能力时返回 `capability_unavailable`。两种模式都按原配置发出，并在本地验证完整回答。[官方结构化输出说明](https://help.aliyun.com/zh/model-studio/qwen-structured-output)
 
-请求先校验本地 Schema。根对象要求所有属性必填、禁止额外属性，仅允许本地 `$defs` 引用，拒绝重设解析基址。两类报告从同一包内合同提取 `model_output` 与可达定义，随 system 消息发送。逐夜解读目标夜，七日归纳整个窗口的规律、变化和例外。逐夜服务保存回答、日期、输入摘要和质量元数据。响应须正常结束并通过本地 Draft 2020-12 校验。[报告合同](../data-contract.md#输入指纹与输出校验)
+请求先校验本地 Schema。根对象要求所有属性必填、禁止额外属性，仅允许本地 `$defs` 引用，拒绝重设解析基址。两类报告从同一包内合同提取 `model_output` 与可达定义，随 system 消息发送。响应须正常结束并通过本地 Draft 2020-12 校验。[报告合同](../data-contract.md#输入指纹与输出校验)
 
 响应内容先严格解析一次。原本为对象时直接校验；仅允许两类互斥的单层处理：根字符串再严格解析一次且结果必须为对象；或根数组长度恰为一、唯一元素本身为对象时取出该对象。解包后按原始 Schema 验证回答，传输层继续拦截凭据回显。解析拒绝重复键和非有限数值；不剥Markdown、不猜补字段，不接受空/多元素/嵌套数组、字符串包数组、数组包字符串或多层字符串，不组合或递归处理。
 
@@ -72,6 +70,6 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 离线实现已覆盖配置优先级/缺配置、两种URL互斥/尾缀、302不跟随、401/403/429/5xx分类、未知模型、JSON Schema不支持、超大响应、截断、子进程超时退出、预算重启保持、usage缺失和敏感信息隔离。返回正文注入Key或私有host会被拒绝，普通错误仅输出白名单代码。测试结果唯一记录在[核验报告](../verification.md)，不在本文复制计数。
 
-当前合同的真实发布见[目标夜解读部署](../verification.md#目标夜解读部署2026-11-26)。历史报告的逐句核对见[11 月 25 日验收](../verification.md#已发布报告全量核对2026-11-25)。
+当前合同的云端发布见[定时报告核验](../verification.md#定时报告自然发布2026-12-02)。历史报告的逐句核对见[11 月 25 日验收](../verification.md#已发布报告全量核对2026-11-25)。
 
 参考项目审计只能去掉Key/URL，不能自动去掉健康数据。SleepScape必须先由领域层构造最小输入；完整输入/报告只在私有库内留痕。价格取实际服务配置或账单，未知时费用显示未知，不能将token估计写成已知人民币费用。

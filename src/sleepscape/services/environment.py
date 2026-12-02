@@ -15,29 +15,15 @@ from sleepscape.domain.environment import (
     Identifier,
     MeasurementProfile,
 )
+from sleepscape.json_codec import load_unique_json
 from sleepscape.storage import environment as storage
-
-
-def _unique_object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("duplicate_json_key")
-        value[key] = item
-    return value
-
-
-def _invalid_constant(value):
-    raise ValueError("nonfinite_json_number")
 
 
 def parse_batch(body: bytes) -> EnvironmentBatch:
     if len(body) > MAX_BATCH_BYTES:
         raise storage.EnvironmentError("environment_body_too_large", 413)
     try:
-        payload = json.loads(
-            body, object_pairs_hook=_unique_object, parse_constant=_invalid_constant
-        )
+        payload = load_unique_json(body)
         if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
             raise ValueError("invalid_schema_version")
         return EnvironmentBatch.model_validate(payload)
@@ -53,9 +39,7 @@ def read_profile(path: Path) -> MeasurementProfile:
     try:
         if not path.is_file() or path.stat().st_size > 8192:
             raise ValueError
-        value = json.loads(
-            path.read_bytes(), object_pairs_hook=_unique_object, parse_constant=_invalid_constant
-        )
+        value = load_unique_json(path.read_bytes())
         return MeasurementProfile.model_validate(value)
     except (OSError, ValueError, TypeError, RecursionError):
         raise storage.EnvironmentError("invalid_measurement_profile", 422) from None

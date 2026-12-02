@@ -32,22 +32,26 @@ OUTPUT_TYPE_ERRORS = frozenset(
     }
 )
 
+SCHEMA_KEYWORD_ERRORS = {
+    "uniqueItems": "output_schema_unique_items",
+    "contains": "output_schema_contains",
+    "required": "output_schema_required",
+    "const": "output_schema_const",
+    "type": "output_schema_type",
+    "enum": "output_schema_enum",
+    "additionalProperties": "output_schema_additional_properties",
+    "minItems": "output_schema_min_items",
+    "maxItems": "output_schema_max_items",
+    "minLength": "output_schema_min_length",
+    "maxLength": "output_schema_max_length",
+    "pattern": "output_schema_pattern",
+    "format": "output_schema_format",
+}
+
 OUTPUT_SCHEMA_ERRORS = frozenset(
     {
         "output_schema_mismatch",
-        "output_schema_unique_items",
-        "output_schema_contains",
-        "output_schema_required",
-        "output_schema_const",
-        "output_schema_type",
-        "output_schema_enum",
-        "output_schema_additional_properties",
-        "output_schema_min_items",
-        "output_schema_max_items",
-        "output_schema_min_length",
-        "output_schema_max_length",
-        "output_schema_pattern",
-        "output_schema_format",
+        *SCHEMA_KEYWORD_ERRORS.values(),
         "output_schema_condition",
         "output_schema_other",
         *OUTPUT_TYPE_ERRORS,

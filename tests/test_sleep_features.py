@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from test_analysis_readiness import DAY, NOW, START, evaluate, light_bus_gap, sample, stamp
 
+from sleepscape.domain import environment
 from sleepscape.domain.sleep_features import (
     CORE_METRICS,
     MAX_INPUT_BYTES,
@@ -47,6 +48,12 @@ def facts(p):
 def mutate_hash(p):
     p["input_hash"] = input_hash(p)
     return p
+
+
+def test_sleep_and_environment_preserve_their_stored_unicode_encodings():
+    value = {"备注": "中", "a": 1}
+    assert canonical_json(value) == '{"a":1,"备注":"中"}'
+    assert environment.canonical_json(value) == r'{"a":1,"\u5907\u6ce8":"\u4e2d"}'
 
 
 def test_current_packaged_contract_and_synthetic_example_are_executable():

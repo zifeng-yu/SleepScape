@@ -15,8 +15,15 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError, ValidationError
 
+from sleepscape.json_codec import load_unique_json
 from sleepscape.models.audit import safe_usage
-from sleepscape.models.base import ChatMessage, ModelError, ModelRequest, ModelResult
+from sleepscape.models.base import (
+    SCHEMA_KEYWORD_ERRORS,
+    ChatMessage,
+    ModelError,
+    ModelRequest,
+    ModelResult,
+)
 from sleepscape.models.schema_transport import SCHEMA_PROFILES, transport_schema
 from sleepscape.models.settings import RESPONSE_MODES, ModelSettings, read_api_key
 from sleepscape.storage.model_exchange import write_event
@@ -80,22 +87,9 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _unique_object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("duplicate_json_key")
-        value[key] = item
-    return value
-
-
-def _no_constant(value):
-    raise ValueError("nonfinite_json_number")
-
-
 def strict_json(value: str | bytes) -> object:
     try:
-        result = json.loads(value, object_pairs_hook=_unique_object, parse_constant=_no_constant)
+        result = load_unique_json(value)
         # The parser turns 1e999 into infinity without parse_constant; encoding
         # with allow_nan=False rejects it and nested non-finite numbers too.
         json.dumps(result, allow_nan=False)
@@ -380,26 +374,9 @@ class OpenAICompatibleClient:
                 # Only the trusted validator keyword selects a fixed diagnostic.
                 # Never retain its message, instance, schema path or field values.
                 keyword = exc.validator if isinstance(exc.validator, str) else ""
-                code = {
-                    "uniqueItems": "output_schema_unique_items",
-                    "contains": "output_schema_contains",
-                    "required": "output_schema_required",
-                    "const": "output_schema_const",
-                    "type": "output_schema_type",
-                    "enum": "output_schema_enum",
-                    "additionalProperties": "output_schema_additional_properties",
-                    "minItems": "output_schema_min_items",
-                    "maxItems": "output_schema_max_items",
-                    "minLength": "output_schema_min_length",
-                    "maxLength": "output_schema_max_length",
-                    "pattern": "output_schema_pattern",
-                    "format": "output_schema_format",
-                    "allOf": "output_schema_condition",
-                    "anyOf": "output_schema_condition",
-                    "oneOf": "output_schema_condition",
-                    "if": "output_schema_condition",
-                    "then": "output_schema_condition",
-                }.get(keyword, "output_schema_other")
+                code = SCHEMA_KEYWORD_ERRORS.get(keyword, "output_schema_other")
+                if keyword in {"allOf", "anyOf", "oneOf", "if", "then"}:
+                    code = "output_schema_condition"
                 if keyword == "type" and request.schema_name == "sleepscape_sleep_report":
                     code = _sleep_report_type_error(exc.absolute_path)
                     if code == "output_type_report":

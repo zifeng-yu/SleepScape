@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from sleepscape.json_codec import canonical_json
 from sleepscape.models.base import ERROR_CODES as MODEL_ERROR_CODES
 from sleepscape.models.base import TRANSPORT_NORMALIZATIONS
 from sleepscape.storage.repository import secure_database_files
@@ -136,12 +137,6 @@ def _fail(code="sleep_analysis_payload_invalid"):
     raise SleepAnalysisStorageError(code)
 
 
-def _json(value):
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-
-
 def _hash(raw):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -183,7 +178,7 @@ def _input_payload(payload):
 
     try:
         validate_sleep_input(payload)
-        raw = _json(payload)
+        raw = canonical_json(payload)
         if len(raw.encode()) > MAX_INPUT_BYTES:
             _fail()
         return raw
@@ -200,7 +195,7 @@ def _output_payload(payload, source):
         validate_sleep_output(payload, source)
         if payload["status"] != "complete":
             _fail()
-        raw = _json(payload)
+        raw = canonical_json(payload)
         if len(raw.encode()) > MAX_OUTPUT_BYTES:
             _fail()
         return raw
@@ -244,7 +239,7 @@ def _model_metadata(value):
         or any(type(n) is not int or not 0 <= n <= 2**53 - 1 for n in usage.values())
     ):
         _fail("sleep_analysis_model_metadata_invalid")
-    return _json(value)
+    return canonical_json(value)
 
 
 def _row(cursor):

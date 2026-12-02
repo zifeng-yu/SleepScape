@@ -1,7 +1,6 @@
 """Pure bounded anonymous sleep evidence, numerical preparation and semantic validation."""
 
 import hashlib
-import json
 import math
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -15,6 +14,7 @@ from sleepscape.domain.analysis_readiness import (
     evaluate_readiness,
 )
 from sleepscape.domain.morning_feeling import Feeling
+from sleepscape.json_codec import canonical_json
 
 MAX_INPUT_BYTES = 24 * 1024
 MORNING_FEELING_EVIDENCE_ID = "F000"
@@ -130,12 +130,6 @@ class SleepAnalysisError(ValueError):
             else "invalid_analysis_input"
         )
         super().__init__(self.code)
-
-
-def canonical_json(value):
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
 
 
 def input_hash(payload):

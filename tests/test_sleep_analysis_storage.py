@@ -14,6 +14,7 @@ import pytest
 from test_sleep_features import example as read_report_example
 
 from sleepscape.config import Settings
+from sleepscape.json_codec import canonical_json
 from sleepscape.services import backup_bundle
 from sleepscape.services.backup import BackupError, check_restore, create_backup
 from sleepscape.storage import analysis
@@ -585,11 +586,11 @@ def test_normalization_metadata_tampering_is_rejected_by_restore(
                 key: value for key, value in metadata.items() if key != "transport_normalization"
             }
             connection.execute(
-                "UPDATE sleep_analysis_reports SET model_json=?", (store._json(changed),)
+                "UPDATE sleep_analysis_reports SET model_json=?", (canonical_json(changed),)
             )
         else:
             changed = {**metadata, "transport_normalization": "SYNTHETIC_PRIVATE_UNKNOWN"}
-            raw = store._json(changed)
+            raw = canonical_json(changed)
             connection.execute(
                 "UPDATE sleep_analysis_reports SET model_json=?,model_hash=?",
                 (raw, hashlib.sha256(raw.encode()).hexdigest()),

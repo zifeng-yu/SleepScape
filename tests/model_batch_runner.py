@@ -26,6 +26,7 @@ from sleepscape.models.audit import safe_usage
 from sleepscape.models.base import (
     ERROR_CODES,
     OUTPUT_SCHEMA_ERRORS,
+    SCHEMA_KEYWORD_ERRORS,
     TRANSPORT_NORMALIZATIONS,
     ModelError,
     ModelResult,
@@ -85,33 +86,13 @@ def _template(request, payload):
         != {"target_date": payload["night_date"], "nights": [night_observations(payload)]}
     ):
         raise BatchEvaluationError("batch_request_template_invalid")
+    system_message = request.messages[0]
     return {
-        "messages": [
-            {"role": request.messages[index].role, "content": request.messages[index].content}
-            for index in (0,)
-        ],
+        "messages": [{"role": system_message.role, "content": system_message.content}],
         "schema_name": request.schema_name,
         "schema": request.output_schema,
         "max_completion_tokens": request.max_completion_tokens,
     }
-
-
-def _schema_error(keyword):
-    return {
-        "uniqueItems": "output_schema_unique_items",
-        "contains": "output_schema_contains",
-        "required": "output_schema_required",
-        "const": "output_schema_const",
-        "type": "output_schema_type",
-        "enum": "output_schema_enum",
-        "additionalProperties": "output_schema_additional_properties",
-        "minItems": "output_schema_min_items",
-        "maxItems": "output_schema_max_items",
-        "minLength": "output_schema_min_length",
-        "maxLength": "output_schema_max_length",
-        "pattern": "output_schema_pattern",
-        "format": "output_schema_format",
-    }.get(keyword, "output_schema_other")
 
 
 class BatchEvaluator:
@@ -288,7 +269,7 @@ class BatchEvaluator:
             row.update(
                 outcome="schema_failed",
                 schema_pass=False,
-                error_code=_schema_error(error.validator),
+                error_code=SCHEMA_KEYWORD_ERRORS.get(error.validator, "output_schema_other"),
             )
             return
         row["schema_pass"] = True
