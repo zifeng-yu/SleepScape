@@ -48,8 +48,7 @@ def prepare(
         raise USBCollectionError("usb_measurement_profile_version_mismatch")
     if storage.local_registration_required(settings.data_dir, device_id, profile_id, profile):
         if (settings.data_dir / "sleepscape.sqlite3").is_file():
-            saved = backup.create_backup(settings)
-            restored = backup.check_restore(settings, Path(saved["backup_path"]))
+            saved, restored = backup.backup_and_check_restore(settings)
             if saved["status"] != "verified" or restored["status"] != "verified":
                 raise USBCollectionError("usb_registration_backup_unverified")
         storage.register_local(settings.data_dir, device_id, profile_id, profile)

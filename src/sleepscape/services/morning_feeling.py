@@ -1,9 +1,7 @@
 """Explicit preparation and selected-date access for personal morning ratings."""
 
-from pathlib import Path
-
 from sleepscape.domain.dashboard_dates import require_visible_night
-from sleepscape.services.backup import check_restore, create_backup
+from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.storage import morning_feeling
 from sleepscape.storage.reader import DashboardReader
 from sleepscape.storage.repository import Repository
@@ -20,8 +18,7 @@ def prepare(settings):
         require_capacity(directory, "write")
         with Repository(directory):
             pass
-    backup = create_backup(settings)
-    check_restore(settings, Path(backup["backup_path"]))
+    backup_and_check_restore(settings)
     morning_feeling.migrate(directory)
     return {"status": "initialized", "backup_verified": True}
 

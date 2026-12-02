@@ -1,9 +1,8 @@
 /* Safe environment presentation. Source observations are never inferred from page state. */
-import { el, add, button } from "./dom.js";
-import { number, numericText } from "./format.js";
+import { el, add, button, factList } from "./dom.js";
+import { number, numericText, asObject as object, validCount as integer } from "./format.js";
 import { metricLabel, metricInfo } from "./metrics.js";
 
-const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const array = (value, limit = 100) => Array.isArray(value) ? value.slice(0, limit) : [];
 const STATES = {
     available: "可查询", not_initialized: "尚无环境记录", index_not_initialized: "时间索引尚未启用",
@@ -31,7 +30,6 @@ const stateLabel = (value) => STATES[value] || "状态未知";
 const ref = (value) => typeof value === "string" && /^(source|boot|device|placement)-[a-f0-9]{24}$/.test(value)
     ? value.slice(-8) : "未知";
 const version = (value) => typeof value === "string" && /^[0-9][0-9A-Za-z._-]{0,39}$/.test(value) ? value : "未知";
-const integer = (value) => Number.isSafeInteger(value) && value >= 0;
 const count = (value) => integer(value) ? numericText(value) : "未知";
 const percent = (value) => number(value) && value >= 0 && value <= 100 ? `${numericText(value, 1)}%` : "未知";
 const stamp = (value, time) => typeof value === "string" && /^20\d\d-\d\d-\d\dT/.test(value)
@@ -39,11 +37,7 @@ const stamp = (value, time) => typeof value === "string" && /^20\d\d-\d\d-\d\dT/
 function qualityText(values) {
     return [...new Set(array(values, 30).map((value) => QUALITY[value]).filter(Boolean))].join("；");
 }
-function facts(entries) {
-    const list = el("dl", "environment-facts");
-    for (const [name, value] of entries) add(list, el("dt", "", name), el("dd", "", value));
-    return list;
-}
+const facts = (rows) => factList(rows, "environment-facts");
 function timeQuality(point) {
     const uncertainty = number(point.time_uncertainty_ms)
         ? `映射不确定度 ±${numericText(point.time_uncertainty_ms, 1)}毫秒` : "绝对误差未知";

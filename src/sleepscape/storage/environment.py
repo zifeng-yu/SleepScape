@@ -15,6 +15,7 @@ from sleepscape.domain.environment import (
     validate_light_profile,
 )
 from sleepscape.storage.repository import Repository, secure_database_files
+from sleepscape.storage.schema import BASE_TABLES
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
 ENVIRONMENT_TABLES = (
@@ -126,7 +127,7 @@ def initialize(data_dir: Path) -> None:
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        if not {"runs", "raw_snapshots", "requests", "normalized_records"} <= tables:
+        if not tables.issuperset(BASE_TABLES):
             raise EnvironmentError("environment_base_schema_invalid")
         present = set(ENVIRONMENT_TABLES) & tables
         if present:

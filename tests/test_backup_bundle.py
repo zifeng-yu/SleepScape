@@ -21,12 +21,8 @@ NOW = datetime(2026, 11, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-    value = Settings(_env_file=None, data_dir=tmp_path.resolve() / "data")
+def settings(isolated_workspace):
+    value = Settings(_env_file=None, data_dir=isolated_workspace.resolve() / "data")
     with Repository(value.data_dir):
         pass
     return value

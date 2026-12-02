@@ -3,7 +3,6 @@
 import sqlite3
 import time
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 from sleepscape.domain.analysis_readiness import evaluate_readiness
 from sleepscape.domain.daily import instant
@@ -109,7 +108,7 @@ def _snapshot(settings, reader, days, clock, *, historical=False):
 
 def prepare_review(settings):
     """Explicit migration after a checked backup, without contacting the model."""
-    from sleepscape.services.backup import check_restore, create_backup
+    from sleepscape.services.backup import backup_and_check_restore
 
     with DashboardReader(settings.data_dir) as reader:
         if not reader.present:
@@ -117,8 +116,7 @@ def prepare_review(settings):
         version = store.schema_version(reader.connection)
         if version == 2:
             return {"status": "already_initialized", "schema_version": 2, "backup_verified": False}
-    backup = create_backup(settings)
-    check_restore(settings, Path(backup["backup_path"]))
+    backup_and_check_restore(settings)
     store.migrate(settings.data_dir)
     return {
         "status": "upgraded" if version else "initialized",

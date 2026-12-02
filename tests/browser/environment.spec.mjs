@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "2026-11-09";
 const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
@@ -7,16 +8,7 @@ const ENVIRONMENT_METRICS = [
     "temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative",
 ];
 
-test.beforeEach(async ({ request, page }) => {
-    // This fixture is built from synthetic protocol batches in a disposable DB.
-    // Refuse to open a dashboard backed by personal observations or credentials.
-    const status = await request.get("/api/v1/status");
-    expect(status.ok()).toBeTruthy();
-    expect((await status.json()).demo).toBe(true);
-    page.on("pageerror", (error) => {
-        throw new Error(`Browser runtime error: ${error.message}`);
-    });
-});
+test.beforeEach(checkDemo);
 
 async function openNight(page, url = NIGHT_URL) {
     await page.goto(url);

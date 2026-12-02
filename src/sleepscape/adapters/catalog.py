@@ -67,18 +67,28 @@ def range_request(resource: str, start: date, end: date) -> DataRequest:
     )
 
 
+def _daily_details(start, end, resources):
+    for day in dates(start, end):
+        for resource in resources:
+            yield daily_request(resource, day)
+    # The first sleep window can begin the previous calendar day.
+    for day in dates(start - timedelta(days=1), end):
+        yield daily_request("heart_rate", day)
+
+
+def _chunks(resource, first, end, maximum_days):
+    while first <= end:
+        last = min(end, first + timedelta(days=maximum_days - 1))
+        yield range_request(resource, first, last)
+        first = last + timedelta(days=1)
+
+
 def build_plan(end: date, detail_days: int = 7, history_days: int = 31) -> list[DataRequest]:
     if not 1 <= detail_days <= 31 or not detail_days <= history_days <= 366:
         raise ValueError("Require 1 <= detail_days <= 31 and detail_days <= history_days <= 366")
     detail_start = end - timedelta(days=detail_days - 1)
     history_start = end - timedelta(days=history_days - 1)
-    requests: list[DataRequest] = []
-    for day in dates(detail_start, end):
-        for resource in ("sleep", "hrv", "daily", "spo2"):
-            requests.append(daily_request(resource, day))
-    # A sleep window can start before the calendar date to which Garmin assigns it.
-    for day in dates(detail_start - timedelta(days=1), end):
-        requests.append(daily_request("heart_rate", day))
+    requests = list(_daily_details(detail_start, end, ("sleep", "hrv", "daily", "spo2")))
     for resource, maximum_days in (
         ("daily_summaries", 365),
         ("sleep_summaries", 31),
@@ -86,20 +96,12 @@ def build_plan(end: date, detail_days: int = 7, history_days: int = 31) -> list[
         ("stress", 28),
         ("steps", 28),
     ):
-        first = history_start
-        while first <= end:
-            last = min(end, first + timedelta(days=maximum_days - 1))
-            requests.append(range_request(resource, first, last))
-            first = last + timedelta(days=1)
+        requests.extend(_chunks(resource, history_start, end, maximum_days))
     for resource in ("body_battery", "wellness_activities"):
         requests.append(range_request(resource, detail_start, end))
     # CN returned HTTP 500 for a 38-day query in validation. Smaller windows
     # keep failures local and bound each pagination transaction; not an API limit.
-    first = history_start
-    while first <= end:
-        last = min(end, first + timedelta(days=6))
-        requests.append(range_request("activities", first, last))
-        first = last + timedelta(days=1)
+    requests.extend(_chunks("activities", history_start, end, 7))
     return requests
 
 
@@ -113,12 +115,7 @@ def build_sync_plan(today: date, detail_days: int = 7, history_days: int = 38) -
     yesterday = today - timedelta(days=1)
     historical = build_plan(yesterday, detail_days, history_days)
     detail_start = today - timedelta(days=detail_days - 1)
-    requests = []
-    for day in dates(detail_start, today):
-        for resource in ("sleep", "hrv", "spo2"):
-            requests.append(daily_request(resource, day))
-    for day in dates(detail_start - timedelta(days=1), today):
-        requests.append(daily_request("heart_rate", day))
+    requests = list(_daily_details(detail_start, today, ("sleep", "hrv", "spo2")))
     for resource in ("body_battery", "wellness_activities"):
         requests.append(range_request(resource, detail_start, today))
     requests.extend(r for r in historical if r.resource not in PROVISIONAL_RESOURCES)

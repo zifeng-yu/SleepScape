@@ -22,9 +22,7 @@ jobs:
           enable-cache: true
       - run: uv python install
       - run: uv sync --locked
-      - run: uv run --locked ruff check .
-      - run: uv run --locked ruff format --check .
-      - run: uv run --locked pytest
+      - run: make check
       - uses: actions/setup-node@v4
         with:
           node-version: "24"

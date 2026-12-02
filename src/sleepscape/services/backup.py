@@ -19,6 +19,7 @@ from sleepscape.storage.analysis import ANALYSIS_TABLES, analysis_available, val
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, PAYLOAD_TABLES
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available, validate_index
 from sleepscape.storage.reports import write_private_json
+from sleepscape.storage.schema import BASE_TABLES as TABLES
 from sleepscape.storage.sleep_analysis import (
     REPORT_TABLES,
     REVISION_TABLE,
@@ -28,7 +29,6 @@ from sleepscape.storage.sleep_analysis import (
 )
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
-TABLES = ("runs", "raw_snapshots", "normalized_records", "requests")
 MAX_RAW_BYTES = 64 * 1024 * 1024
 
 
@@ -161,26 +161,17 @@ def _validate(connection: sqlite3.Connection) -> dict[str, int]:
                     validate_environment_row(table, dict(zip(columns, row, strict=True)))
                 except (ValueError, TypeError, KeyError, RecursionError):
                     raise BackupError("backup_environment_payload_invalid") from None
-    if "environment_index_schema" in counts:
-        try:
-            validate_index(connection)
-        except Exception:
-            raise BackupError("backup_environment_index_invalid") from None
-    if "analysis_schema" in counts:
-        try:
-            validate_analysis(connection)
-        except Exception:
-            raise BackupError("backup_analysis_invalid") from None
-    if "sleep_analysis_schema" in counts:
-        try:
-            validate_reports(connection)
-        except Exception:
-            raise BackupError("backup_sleep_analysis_invalid") from None
-    if "sleep_review_schema" in counts:
-        try:
-            weekly_review.validate(connection)
-        except Exception:
-            raise BackupError("backup_sleep_review_invalid") from None
+    for schema, validator, error_code in (
+        ("environment_index_schema", validate_index, "backup_environment_index_invalid"),
+        ("analysis_schema", validate_analysis, "backup_analysis_invalid"),
+        ("sleep_analysis_schema", validate_reports, "backup_sleep_analysis_invalid"),
+        ("sleep_review_schema", weekly_review.validate, "backup_sleep_review_invalid"),
+    ):
+        if schema in counts:
+            try:
+                validator(connection)
+            except Exception:
+                raise BackupError(error_code) from None
     return counts
 
 
@@ -287,3 +278,10 @@ def check_restore(settings: Settings, backup: Path) -> dict:
         if is_disk_full(exc):
             raise BackupError("backup_storage_full") from None
         raise BackupError("backup_restore_failed") from None
+
+
+def backup_and_check_restore(settings: Settings) -> tuple[dict, dict]:
+    """Make a fresh backup and exercise its restore path before changing stored data."""
+    saved = create_backup(settings)
+    restored = check_restore(settings, Path(saved["backup_path"]))
+    return saved, restored

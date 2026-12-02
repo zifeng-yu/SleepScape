@@ -17,34 +17,8 @@ bool sc_usb_identifier(const char *value) {
     }
     return true;
 }
-static bool bounded_json(const char *text) {
-    if (!text || strnlen(text, SC_USB_COMMAND_BYTES) >= SC_USB_COMMAND_BYTES) return false;
-    bool quoted = false, escaped = false; unsigned depth = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
-        if (quoted) {
-            if (escaped) escaped = false;
-            else if (*p == '\\') escaped = true;
-            else if (*p == '"') quoted = false;
-        } else if (*p == '"') quoted = true;
-        else if (*p == '{' || *p == '[') { if (++depth > 16) return false; }
-        else if (*p == '}' || *p == ']') { if (!depth) return false; --depth; }
-    }
-    return !depth && !quoted;
-}
-static bool unique_keys(const cJSON *value) {
-    for (const cJSON *a = value->child; a; a = a->next) {
-        if (cJSON_IsObject(value))
-            for (const cJSON *b = a->next; b; b = b->next)
-                if (!a->string || !b->string || !strcmp(a->string, b->string)) return false;
-        if (!unique_keys(a)) return false;
-    }
-    return true;
-}
 cJSON *sc_usb_parse_command(const char *line) {
-    if (!bounded_json(line)) return NULL;
-    cJSON *json = cJSON_ParseWithOpts(line, NULL, true);
-    if (!cJSON_IsObject(json) || !unique_keys(json)) { cJSON_Delete(json); return NULL; }
-    return json;
+    return sc_wire_parse_object(line, SC_USB_COMMAND_BYTES);
 }
 void sc_usb_print_line(const char *line) {
     flockfile(stdout);

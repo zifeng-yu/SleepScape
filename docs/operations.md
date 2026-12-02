@@ -330,70 +330,45 @@ sudo systemctl list-timers maintenance.timer garmin-sync.timer
 
 当前部署布局为Ubuntu22.04上的独立`/opt/sleepscape`目录和`sleepscape`服务用户；Caddy单独监听80/443，应用只监听127.0.0.1:8000。已有Nginx的5688看板保留，不改其配置、不重启其服务。下列是当前安装和更新步骤；实际签发、迁移、服务启动及外网验收结果只维护在[核验报告](verification.md)。本轮P4报告上线与真实运行结果同样见核验报告。
 
-**目录与生产依赖。** 先核对80、443、8000未被其他服务占用、系统时钟已同步，再准备独立用户和目录。源码及`uv.lock`通过已核验的发布文件传入；服务器不安装Node、浏览器或ESP-IDF。uv位于root管理的`/opt/sleepscape-tools/uv/bin/uv`，Python安装在`/opt/sleepscape-tools/python`，避免venv解释器指向服务用户无法遍历的`/root/`。当前工具与安装来源如下，具体校验证据见核验报告：
+### 从 GitHub 发布程序
 
-| 内容 | 当前生产安装 |
+发布来源为 [SleepScape 的 GitHub 仓库](https://github.com/zifeng-yu/SleepScape)。开发机将代码、新文件和锁文件一起提交并推送到 `main`。在服务器执行下列命令，拉取并启动最新提交。也可指定已经推送到 `main` 的完整提交号。
+
+```sh
+sudo /opt/sleepscape-tools/release.py
+# 发布指定提交，或回到先前的程序版本
+sudo /opt/sleepscape-tools/release.py --revision <完整提交号>
+```
+
+[发布程序](../deploy/release.py)先检查生产工作树中的已跟踪文件，再从 GitHub 获取提交。在独立环境按 `uv.lock` 导出带哈希的生产依赖，构建并安装该提交的 wheel。以服务账号从生产工作目录创建应用通过后，再短暂停用原本活动的两个定时器。若采集或维护正在运行，本次退出，等任务结束后重试。已有数据库先备份并临时恢复核验。随后切换源码及 `.venv`、重启 Web、验证本机健康端点并恢复定时器。启动或健康检查失败时恢复此前的代码与解释器。已在运行的同一提交只复检。回退程序沿用当前数据库，涉及不兼容数据迁移的版本必须另行处理。
+
+生产工作目录保持为 `/opt/sleepscape`。三个业务单元仍使用该目录的 `.venv` 入口，服务重启和服务器重启直接使用已安装程序。新提交由服务器上的发布命令显式启用。GitHub 保存公开程序；数据库、设备音频、备份、`.env` 与 `.secrets/` 留在云端原位。服务维持 `UMask=0077`，安装掩码 022 只用于公开程序。GitHub 仓库支持匿名 HTTPS 读取，生产机不需要 GitHub 写权限。
+
+| 生产依赖 | 来源与位置 |
 | --- | --- |
-| Python | 3.12.10；官方python-build-standalone 20250517发布包与SHA256SUMS核对后传输，再核对服务器完整文件SHA-256；解释器目录`/opt/sleepscape-tools/python/cpython-3.12.10-linux-x86_64-gnu` |
-| uv | 0.7.6；镜像wheel中的ELF与官方GitHub发布包内ELF的SHA-256一致，安装到上述专用工具目录 |
-| Python依赖 | 本机从唯一`uv.lock`导出带全部哈希的临时requirements，经SSH传入；服务器从阿里云PyPI镜像下载并强制`--require-hashes`核验 |
-| SleepScape程序 | 本机构建release wheel，服务器核对传输前后SHA-256后`--no-deps`安装；当前为非editable安装，修改服务器源码不会自动改变运行包 |
+| Python | 3.12.10，python-build-standalone 20250517 官方包核对 SHA-256 后安装到 `/opt/sleepscape-tools/python/cpython-3.12.10-linux-x86_64-gnu` |
+| uv | 0.7.6，核对官方发布包后安装到 `/opt/sleepscape-tools/uv/bin/uv` |
+| 应用与依赖 | 服务器从指定 Git 提交构建非 editable 安装。依赖从阿里云 PyPI 镜像下载并按锁文件哈希校验，环境保存在 `/opt/sleepscape-tools/releases/` |
 
-首次创建用户前检查是否已存在，不替换同名已有用户：
+**已有手工部署目录首次接管。** 先核对现有公开文件所对应的 GitHub 提交号。在服务器临时克隆仓库，核对准备执行的发布提交，用其脚本登记原基线。脚本只有在生产目录的已跟踪文件和可执行位与原基线一致时才放入 Git 元数据。首次成功后，后续发布统一使用上方命令。
+
+```sh
+scratch=$(mktemp -d)
+git clone --single-branch --branch main https://github.com/zifeng-yu/SleepScape.git "$scratch/source"
+git -C "$scratch/source" rev-parse HEAD
+sudo /usr/bin/python3 "$scratch/source/deploy/release.py" \
+  --adopt-current <现有生产完整提交号> --revision <已核对的发布完整提交号>
+```
+
+**新机器首次安装。** 核对 80、443、8000 端口、系统时钟和上表工具。在空的 `/opt/sleepscape` 克隆同一仓库。准备运行用户、私有配置、数据和后文的 systemd 单元后，使用仓库脚本首次发布。已有生产库应按迁移章节先建立可回退的运行环境。
 
 ```sh
 getent passwd sleepscape || sudo useradd --system --user-group --home-dir /opt/sleepscape --shell /usr/sbin/nologin sleepscape
-sudo install -d -m 755 /opt/sleepscape /opt/sleepscape-tools/python
+sudo git clone --single-branch --branch main https://github.com/zifeng-yu/SleepScape.git /opt/sleepscape
 sudo install -d -o sleepscape -g sleepscape -m 700 /opt/sleepscape/data /opt/sleepscape/.secrets
-cd /opt/sleepscape
+# 完成私有配置及单元安装后
+sudo /usr/bin/python3 /opt/sleepscape/deploy/release.py
 ```
-
-新机器按下述发布流程创建venv并安装。工具和解释器保持可读、可执行，代码/工具不需要授予服务用户写权限。生产命令直接使用`.venv/bin/sleepscape`，不会在定时任务中重新下载依赖。
-
-重建当前发布方式时，在开发机用`uv export --locked --no-dev --no-emit-project --output-file 临时requirements路径`导出依赖、用`uv build --wheel`构建程序。导出默认保留全部锁定哈希，不加`--no-hashes`。将临时依赖文件、wheel及其SHA-256清单私下传入服务器，核对摘要，再在服务器执行。以下子进程的`umask 022`仅用于公开程序和依赖安装：
-
-```sh
-cd /opt/sleepscape
-sudo sh -s -- '临时requirements路径' '已核验的wheel路径' <<'SH'
-set -eu
-umask 022
-cd /opt/sleepscape
-/opt/sleepscape-tools/uv/bin/uv venv --python /opt/sleepscape-tools/python/cpython-3.12.10-linux-x86_64-gnu/bin/python3.12 .venv
-/opt/sleepscape-tools/uv/bin/uv pip install --python .venv/bin/python --require-hashes --index-url https://mirrors.aliyun.com/pypi/simple -r "$1"
-/opt/sleepscape-tools/uv/bin/uv pip install --python .venv/bin/python --no-deps "$2"
-SH
-sudo chown -R root:root .venv
-sudo chmod -R a+rX .venv
-sudo -u sleepscape .venv/bin/python --version
-```
-
-将占位路径替换为本次发布的实际文件；已有venv升级时不重复创建或清空环境。镜像只替代下载位置，`uv.lock`仍是依赖唯一来源，不能手工改导出文件绕过哈希。安装核验后清理临时requirements、下载包和构建产物，不提交第二套依赖清单；源码、锁文件和现有私有数据保留。
-
-仅更新应用wheel时，同样在专用子进程限定安装掩码；项目版本号未变化时显式重新安装，不能让安装器沿用旧程序：
-
-```sh
-sudo sh -s -- '已核验的wheel绝对路径' <<'SH'
-set -eu
-umask 022
-cd /opt/sleepscape
-exec /opt/sleepscape-tools/uv/bin/uv pip install --python .venv/bin/python --no-deps --reinstall "$1"
-SH
-```
-
-安装后必须从生产工作目录，以实际服务用户核验模块可导入及应用可创建；只用root执行成功不能证明服务可启动：
-
-```sh
-cd /opt/sleepscape
-sudo -u sleepscape env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c 'from sleepscape.app import create_app; create_app(); print("application preflight passed")'
-```
-
-预检成功后才重启`sleepscape.service`并检查本机健康端点、受保护API和公网HTTPS。预检失败时先修复公开包权限或回退至已核验程序，不让服务反复失败。此前一次发布因root的`umask 077`生成仅root可读的包目录/文件导致服务用户无法导入，已回退修复；本节流程用于避免复发，具体证据见核验报告。
-
-同步源码和文档时，以开发机 Git 跟踪文件为清单，在临时目录准备待发布文件。先比对云端差异，确认来自已知历史版本，再按清单更新。分别核对生产工作目录内的文件与可执行位、服务账号实际导入的包内全部资源及构建时加入的模型默认配置。仅更新 wheel 不会同步工作目录。私有配置、数据库、报告、录音与备份沿用各自实例的内容。
-
-权限调整只限公开程序、解释器和依赖目录，不对`/opt/sleepscape`整体执行递归放宽权限。`.env`、凭据及实际私有文件继续600，私有目录700；运行服务的`UMask=0077`保持不变，不因安装使用022而降低数据保护。
-
-后续也可在本项目完整源码目录使用常规`uv sync --locked --no-dev --no-editable --python /opt/sleepscape-tools/python/cpython-3.12.10-linux-x86_64-gnu/bin/python3.12`进行部署更新，使用上述专用uv的完整路径；安装子进程同样限定`umask 022`并完成服务用户预检。它会按锁文件同步环境并重新安装本项目，须作为显式发布执行；保留`--no-editable`才能维持当前生产安装方式。不得省略`--locked`偷偷更新依赖，也不要把sync放入服务启动或定时任务。更新前先备份并停止本项目写入和Web服务，更新后重新验证再启动；不得停止其他站点或覆盖其目录。
 
 **私有配置与一致迁移。** `.env`和`.secrets/`只经SSH私传，所有者为`sleepscape`、文件600、私有目录700；不经Git。`.env`配置中国区Key、`SLEEPSCAPE_WEB_AUTH_FILE=.secrets/dashboard-auth.json`、实际公网IP白名单以及`SLEEPSCAPE_GARMIN_LOOKBACK_DAYS=7`；调试文档保持关闭。白名单可用`SLEEPSCAPE_WEB_ALLOWED_HOSTS='["198.51.100.10"]'`的格式，必须把文档保留地址换成真实IP，不加通配符。既有模型配置和预算账本保留；普通部署和GET不调用模型。按用户要求配置SLEEPSCAPE_LLM_ENABLED=true与SLEEPSCAPE_LLM_AUTOMATIC_ENABLED=true，完成报告显式迁移后09:00日任务才进入受预算控制的报告用例。未提供离机目标时保持`SLEEPSCAPE_MAINTENANCE_EXPORT_MODE=disabled`。
 

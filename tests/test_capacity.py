@@ -2,14 +2,13 @@
 
 import errno
 import json
-import os
 import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
@@ -21,15 +20,7 @@ from sleepscape.services.collection import CollectionError, collect
 from sleepscape.storage import environment, model_runtime, usage
 from sleepscape.web.device_security import INGEST_PATH
 
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture(autouse=True)
-def isolation(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+pytestmark = pytest.mark.usefixtures("isolated_workspace")
 
 
 def disk(state, free=10 * GIB):
@@ -154,7 +145,7 @@ def test_environment_full_disk_does_not_ack_or_commit_and_reads_survive(
     ) as web:
         response = web.post(
             INGEST_PATH,
-            json=json.loads((FIXTURES / "environment-batch.json").read_text()),
+            json=sample_batch(),
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 503

@@ -726,21 +726,6 @@ def report_text_is_safe(text):
     return True
 
 
-def opens_with_collection_status(text):
-    # Only screen obvious collection-status leads in new answers. A later
-    # caveat about how a gap limits a sleep interpretation is legitimate.
-    lead = re.split(r"[，,。！？；;：:\n]", text.strip(), maxsplit=1)[0]
-    return bool(
-        re.search(
-            r"(?:数据|采样|采集|记录|指标|观测)(?:的)?(?:完整[度性]|覆盖率)|"
-            r"采样率|通过.{0,6}(?:核验|校验)|缺采|"
-            r"(?:数据|采样|采集|记录|指标|观测)(?:已|均|都|基本|较为|相对|较|很|十分|比较|总体)*"
-            r"(?:齐全|齐备|完整|达标|可用|缺失|覆盖充分|可供记录)",
-            lead,
-        )
-    )
-
-
 def validate_output_semantics(payload, input_payload):
     try:
         _validate_output(payload, input_payload)

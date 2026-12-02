@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -267,9 +268,7 @@ def validate_port(value: str) -> str:
     return value
 
 
-def flash_arguments(port: str, env: dict[str, str], images: dict[int, Path]) -> list[str]:
-    # Only these validated byte ranges are written. Ignore extra flasher flags
-    # from build metadata, and never rebuild automatically while flashing.
+def esptool_arguments(port: str, env: dict[str, str]) -> list[str]:
     return [
         str(idf_python(env)),
         "-m",
@@ -284,6 +283,14 @@ def flash_arguments(port: str, env: dict[str, str], images: dict[int, Path]) -> 
         "default_reset",
         "--after",
         "hard_reset",
+    ]
+
+
+def flash_arguments(port: str, env: dict[str, str], images: dict[int, Path]) -> list[str]:
+    # Only these validated byte ranges are written. Ignore extra flasher flags
+    # from build metadata, and never rebuild automatically while flashing.
+    return [
+        *esptool_arguments(port, env),
         "write_flash",
         "--flash_mode",
         "dio",
@@ -321,25 +328,7 @@ def first_flash(port: str) -> None:
         raise FirmwareError("first_install_cancelled") from exc
     if confirmation != "FIRST-INSTALL":
         raise FirmwareError("first_install_cancelled")
-    command(
-        [
-            write_args[0],
-            "-m",
-            "esptool",
-            "--chip",
-            "esp32",
-            "--port",
-            port,
-            "--baud",
-            "115200",
-            "--before",
-            "default_reset",
-            "--after",
-            "hard_reset",
-            "erase_flash",
-        ],
-        env=env,
-    )
+    command([*esptool_arguments(port, env), "erase_flash"], env=env)
     print("Device erase completed; all previous firmware, configuration, and data is now erased.")
     try:
         command(write_args, env=env)
@@ -503,32 +492,35 @@ def configure(port: str, config_file: Path | None, token_file: Path | None) -> N
     print("Device confirmed configuration saved; it will restart and reconnect.")
 
 
-def serial_configure(
-    port: str, payload: dict[str, str], *, serial_class=None, timeout=20.0
-) -> None:
-    validate_port(port)
-    payload = validate_configuration(payload)
+@contextmanager
+def serial_connection(port, serial_class):
     if serial_class is None:
         try:
             from serial import Serial
         except ImportError as exc:
             raise FirmwareError("sdk_pyserial_missing_run_setup") from exc
         serial_class = Serial
+    handle = serial_class(port=None, baudrate=115200, timeout=0.2, write_timeout=3)
+    # Set both control lines before the context manager opens the port.
+    handle.dtr = False
+    handle.rts = False
+    handle.port = port
+    with handle:
+        time.sleep(2)
+        handle.reset_input_buffer()
+        yield handle
+
+
+def serial_configure(
+    port: str, payload: dict[str, str], *, serial_class=None, timeout=20.0
+) -> None:
+    validate_port(port)
+    payload = validate_configuration(payload)
     wire = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
     if len(wire) > 2048:
         raise FirmwareError("configuration_wire_size_invalid")
     try:
-        # Set control lines before opening so a USB serial adapter doesn't leave
-        # the ESP32 held in reset. A board-specific reset remains a real-device test.
-        port_handle = serial_class(port=None, baudrate=115200, timeout=0.2, write_timeout=3)
-        port_handle.dtr = False
-        port_handle.rts = False
-        port_handle.port = port
-        # pyserial's context manager opens a closed handle on entry, so assign
-        # the port and control lines before entering it.
-        with port_handle:
-            time.sleep(2)
-            port_handle.reset_input_buffer()
+        with serial_connection(port, serial_class) as port_handle:
             if port_handle.write(wire) != len(wire):
                 raise FirmwareError("configuration_usb_write_incomplete")
             port_handle.flush()
@@ -592,21 +584,9 @@ def status(port: str) -> None:
 
 def serial_status(port: str, *, serial_class=None, timeout=20.0) -> dict[str, str | bool]:
     validate_port(port)
-    if serial_class is None:
-        try:
-            from serial import Serial
-        except ImportError as exc:
-            raise FirmwareError("sdk_pyserial_missing_run_setup") from exc
-        serial_class = Serial
     wire = b'{"command":"status"}\n'
     try:
-        port_handle = serial_class(port=None, baudrate=115200, timeout=0.2, write_timeout=3)
-        port_handle.dtr = False
-        port_handle.rts = False
-        port_handle.port = port
-        with port_handle:
-            time.sleep(2)
-            port_handle.reset_input_buffer()
+        with serial_connection(port, serial_class) as port_handle:
             if port_handle.write(wire) != len(wire):
                 raise FirmwareError("status_usb_write_incomplete")
             port_handle.flush()
@@ -698,20 +678,8 @@ def serial_usb_exchange(handle, request: dict, *, timeout=30.0) -> dict:
 def serial_usb_bridge(port: str, *, serial_class=None) -> None:
     """SDK-only worker: pyserial stays in its pinned environment, never in project imports."""
     validate_port(port)
-    if serial_class is None:
-        try:
-            from serial import Serial
-        except ImportError as exc:
-            raise FirmwareError("sdk_pyserial_missing_run_setup") from exc
-        serial_class = Serial
     try:
-        handle = serial_class(port=None, baudrate=115200, timeout=0.2, write_timeout=3)
-        handle.dtr = False
-        handle.rts = False
-        handle.port = port
-        with handle:
-            time.sleep(2)
-            handle.reset_input_buffer()
+        with serial_connection(port, serial_class) as handle:
             for raw in iter(lambda: sys.stdin.buffer.readline(4097), b""):
                 if len(raw) > 4096 or not raw.endswith(b"\n"):
                     raise FirmwareError("usb_command_too_large")

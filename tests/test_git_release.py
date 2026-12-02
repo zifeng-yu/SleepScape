@@ -1,0 +1,170 @@
+"""Exercise the deployment transaction with disposable Git commits and no real service."""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SPEC = importlib.util.spec_from_file_location(
+    "git_release", Path(__file__).resolve().parents[1] / "deploy/release.py"
+)
+release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+
+
+@pytest.fixture
+def installation(tmp_path, monkeypatch):
+    origin, app, tools = (tmp_path / name for name in ("origin", "runtime", "tools"))
+    for path in (origin, app, tools):
+        path.mkdir()
+    envs = tools / "releases"
+    envs.mkdir()
+    monkeypatch.setattr(release, "APP", app)
+    monkeypatch.setattr(release, "TOOLS", tools)
+    monkeypatch.setattr(release, "ENVIRONMENTS", envs)
+    monkeypatch.setattr(release, "ORIGIN", str(origin))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    git = release.git
+    git("init", "-b", "main", cwd=origin)
+    git("config", "user.email", "test@localhost", cwd=origin)
+    git("config", "user.name", "Fixture", cwd=origin)
+    (origin / "code").write_text("base")
+    git("add", "code", cwd=origin)
+    git("commit", "-qm", "initial", cwd=origin)
+    old = git("rev-parse", "HEAD", cwd=origin)
+    (app / "code").write_text("base")
+    (app / ".env").write_text("private synthetic setting")
+    (envs / old).mkdir()
+    (app / ".venv").symlink_to(envs / old)
+    (origin / "code").write_text("updated")
+    git("commit", "-qam", "new", cwd=origin)
+    target = git("rev-parse", "HEAD", cwd=origin)
+    (envs / target).mkdir()
+    monkeypatch.setattr(release, "prepare", lambda sha: envs / sha)
+    monkeypatch.setattr(release, "preflight", lambda env: None)
+    monkeypatch.setattr(release, "save_backup", lambda: None)
+    monkeypatch.setattr(release, "healthy", lambda: None)
+    monkeypatch.setattr(
+        release, "state", lambda unit: "active" if unit.endswith(".timer") else "inactive"
+    )
+    calls = []
+    runner = release.run
+
+    def run(*args, **kwargs):
+        if args[0] == "systemctl":
+            calls.append(args)
+            return
+        return runner(*args, **kwargs)
+
+    monkeypatch.setattr(release, "run", run)
+    return old, target, calls
+
+
+def test_verified_adoption_rollout_and_rollback(installation):
+    old, target, calls = installation
+    release.deploy(target, old)
+    assert release.git("rev-parse", "HEAD") == target
+    assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / target
+    assert (release.APP / ".env").read_text() == "private synthetic setting"
+    assert calls[-1] == ("systemctl", "start", "garmin-sync.timer", "maintenance.timer")
+    calls.clear()
+    release.deploy(None, None)
+    assert calls == []
+    release.deploy(old, None)
+    assert (release.APP / "code").read_text() == "base"
+    assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / old
+
+
+def test_failed_health_check_restores_running_release(installation, monkeypatch):
+    old, target, calls = installation
+    checked = []
+
+    def check():
+        checked.append(release.git("rev-parse", "HEAD"))
+        if len(checked) == 1:
+            raise RuntimeError("failed health")
+
+    monkeypatch.setattr(release, "healthy", check)
+    with pytest.raises(RuntimeError, match="failed health"):
+        release.deploy(target, old)
+    assert checked == [target, old]
+    assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / old
+    assert calls.count(("systemctl", "restart", release.WEB)) == 2
+    assert calls[-1][1] == "start"
+
+
+def test_adoption_refuses_changed_source_before_attaching_git(installation):
+    old, target, _ = installation
+    (release.APP / "code").write_text("local change")
+    with pytest.raises(subprocess.CalledProcessError):
+        release.deploy(target, old)
+    assert not (release.APP / ".git").exists()
+    assert (release.APP / "code").read_text() == "local change"
+
+
+def test_reserved_runtime_paths_are_not_checked_out(installation):
+    old, _, calls = installation
+    origin = Path(release.ORIGIN)
+    (origin / ".env").write_text("synthetic")
+    release.git("add", ".env", cwd=origin)
+    release.git("commit", "-qm", "reserved", cwd=origin)
+    with pytest.raises(ValueError, match="Reserved runtime path"):
+        release.deploy(None, old)
+    assert (release.APP / ".env").read_text() == "private synthetic setting"
+    assert calls == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Initial atomic directory exchange uses Linux")
+def test_first_switch_retains_the_real_environment(installation):
+    old, target, _ = installation
+    live = release.APP / ".venv"
+    live.unlink()
+    live.mkdir()
+    (live / "keep").touch()
+    marker = release.ENVIRONMENTS / old
+    marker.rmdir()
+    release.switch_env(release.ENVIRONMENTS / target, marker)
+    assert live.resolve() == release.ENVIRONMENTS / target
+    assert (marker / "keep").is_file()
+    release.switch_env(marker, release.ENVIRONMENTS / target)
+    assert (live / "keep").is_file()
+
+
+def test_running_job_restores_only_previously_active_timers(installation, monkeypatch):
+    old, target, calls = installation
+    active = {"maintenance.timer", "garmin-sync.service"}
+    monkeypatch.setattr(release, "state", lambda name: "active" if name in active else "inactive")
+    with pytest.raises(ValueError, match="scheduled job"):
+        release.deploy(target, old)
+    assert calls == [
+        ("systemctl", "stop", "maintenance.timer"),
+        ("systemctl", "start", "maintenance.timer"),
+    ]
+    assert release.git("rev-parse", "HEAD") == old
+
+
+def test_backup_failure_precedes_code_switch(installation, monkeypatch):
+    old, target, calls = installation
+    database = release.APP / "data/sleepscape.sqlite3"
+    database.parent.mkdir()
+    database.touch()
+
+    def fail():
+        raise ValueError("restore refused")
+
+    monkeypatch.setattr(release, "save_backup", fail)
+    with pytest.raises(ValueError, match="restore refused"):
+        release.deploy(target, old)
+    assert release.git("rev-parse", "HEAD") == old
+    assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / old
+    assert not any(args[1] == "restart" for args in calls)
+
+
+def test_first_start_on_a_new_host(installation):
+    old, target, _ = installation
+    (release.APP / ".venv").unlink()
+    release.deploy(target, old)
+    assert (release.APP / ".venv").resolve() == release.ENVIRONMENTS / target

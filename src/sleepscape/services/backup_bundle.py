@@ -15,10 +15,10 @@ from sleepscape.storage.backup_manifest import (
     ID,
     MaintenanceError,
     directory,
-    fsync_directory,
     read_json,
     write_json,
 )
+from sleepscape.storage.ledger import fsync_directory
 from sleepscape.storage.usage import CapacityError, require_capacity
 
 RUNTIME_FILES = ("model-runtime.json", "daily-runtime.json", "collection-cooldown.json")

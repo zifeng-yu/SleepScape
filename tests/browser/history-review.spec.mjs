@@ -1,15 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const HISTORY = "/sleep?view=history&date=2026-11-09";
 
-test.beforeEach(async ({ page, request }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBe(true);
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => {
-        throw new Error(`Browser runtime error: ${error.message}`);
-    });
-});
+test.beforeEach(checkDemo);
 
 test("review uses one bounded request and reflects a rating-only date and its edit", async ({
     page,

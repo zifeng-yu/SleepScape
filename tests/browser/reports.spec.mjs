@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 import fs from "node:fs";
 
 const NIGHT = "2026-11-09";
@@ -31,12 +32,7 @@ function payload() {
     };
 }
 
-test.beforeEach(async ({ request, page }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBe(true);
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => { throw error; });
-});
+test.beforeEach(checkDemo);
 
 async function route(page, value) {
     await page.route("**/api/v1/nights/*/analysis", (r) => r.fulfill({ json: typeof value === "function" ? value() : value }));

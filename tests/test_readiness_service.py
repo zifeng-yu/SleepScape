@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.request import OpenerDirector
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
@@ -27,7 +27,6 @@ from sleepscape.storage.repository import Repository
 
 DAY = date(2026, 1, 1)
 NOW = datetime(2026, 1, 1, 1, tzinfo=UTC)
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +84,7 @@ def data(tmp_path):
         store("activities", "2025-12-31", [], {"pagination_complete": True})
         store("daily_summaries", "2025-12-31", [("daily_summary", {"average_stress": 0})])
         repo.finish_run(run, "completed", {})
-    batch = json.loads((FIXTURES / "environment-batch.json").read_text())
+    batch = sample_batch()
     profile = sample_profile()
     environment.register_local(settings.data_dir, batch["device_id"], "synthetic-profile", profile)
     environment.ingest(

@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "/sleep?view=night&date=2026-11-09";
 
-test.beforeEach(async ({ request, page }) => {
-    expect((await (await request.get("/api/v1/status")).json()).demo).toBe(true);
-    page.on("pageerror", (error) => { throw error; });
+test.beforeEach(checkDemo);
+
+test.beforeEach(async ({ page }) => {
     // Observe the actual canvas drawing commands, using only the synthetic server.
     await page.addInitScript(() => {
         const context = CanvasRenderingContext2D.prototype;

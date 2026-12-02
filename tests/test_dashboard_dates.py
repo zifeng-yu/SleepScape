@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.request import OpenerDirector
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile, seed_environment_index
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -16,13 +16,10 @@ import sleepscape.app as app_module
 from sleepscape.app import create_app
 from sleepscape.config import Settings
 from sleepscape.domain.dashboard_dates import NightBeforeDisplayStart
-from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
 from sleepscape.services.analysis_views import analysis_view
 from sleepscape.services.daily import prepare_daily
 from sleepscape.services.views import DashboardService
-from sleepscape.storage import environment
-from sleepscape.storage.environment_index import migrate_index, rebuild_index
 from sleepscape.storage.reader import DashboardReader
 from sleepscape.storage.repository import Repository
 
@@ -243,17 +240,10 @@ def test_old_load_baseline_and_daily_collection_plan_are_retained(settings):
 
 
 def test_first_visible_night_includes_previous_evening_environment(settings):
-    payload = json.loads((ROOT / "tests/fixtures/environment-batch.json").read_text())
+    payload = sample_batch()
     payload["time_anchors"][0]["utc_at"] = "2026-11-17T15:00:00Z"
     profile = sample_profile()
-    environment.register_local(
-        settings.data_dir, payload["device_id"], "synthetic-profile", profile
-    )
-    environment.ingest(
-        settings.data_dir, payload["device_id"], EnvironmentBatch.model_validate(payload)
-    )
-    migrate_index(settings.data_dir)
-    rebuild_index(settings.data_dir)
+    seed_environment_index(settings.data_dir, payload, profile)
     with _client(settings) as client:
         night = client.get("/api/v1/nights/2026-11-18")
         assert night.status_code == 200 and night.json()["environment_only"] is True

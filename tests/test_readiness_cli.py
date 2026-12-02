@@ -1,7 +1,6 @@
 """Completeness commands stay offline and have explicit write/prepare boundaries."""
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -13,11 +12,7 @@ from sleepscape.storage.analysis import AnalysisStorageError
 
 
 @pytest.fixture(autouse=True)
-def isolate(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for key in tuple(os.environ):
-        if key.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(key)
+def isolate(isolated_workspace, monkeypatch):
     monkeypatch.setenv(
         "SLEEPSCAPE_LLM_CONFIG_FILE",
         str(Path(__file__).resolve().parents[1] / "configs/models.toml"),

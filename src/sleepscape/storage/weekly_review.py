@@ -17,6 +17,7 @@ from sleepscape.resources.weekly_review import (
     validate_evidence,
     validate_output,
 )
+from sleepscape.storage.schema import schema_objects
 from sleepscape.storage.usage import require_capacity
 
 _STATES = (
@@ -120,9 +121,7 @@ for _operation in ("UPDATE", "DELETE"):
 
 
 def revisions_available(db):
-    found = dict(
-        db.execute("SELECT name,sql FROM sqlite_master WHERE name IN (?,?,?)", tuple(_REVISION_DDL))
-    )
+    found = schema_objects(db, _REVISION_DDL)
     if found and found != _REVISION_DDL:
         raise ReviewStorageError()
     return bool(found)
@@ -142,12 +141,7 @@ def schema_version(connection):
     if connection is None:
         return 0
     updated = _DDL | _RETRY_DDL
-    placeholders = ",".join("?" for _ in updated)
-    found = dict(
-        connection.execute(
-            f"SELECT name,sql FROM sqlite_master WHERE name IN ({placeholders})", tuple(updated)
-        )
-    )
+    found = schema_objects(connection, updated)
     if not found:
         return 0
     if found not in (_DDL, updated) or [

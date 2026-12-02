@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime
@@ -22,17 +21,13 @@ from sleepscape.storage.repository import Repository
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for key in tuple(os.environ):
-        if key.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(key)
+def settings(isolated_workspace, monkeypatch):
 
     def forbidden(*args, **kwargs):
         pytest.fail("Readiness backup tests must not access a network")
 
     monkeypatch.setattr(requests.Session, "send", forbidden)
-    value = Settings(_env_file=None, data_dir=tmp_path / "data")
+    value = Settings(_env_file=None, data_dir=isolated_workspace / "data")
     with Repository(value.data_dir):
         pass
     analysis.migrate_analysis(value.data_dir)

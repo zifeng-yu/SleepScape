@@ -6,15 +6,16 @@ Only explicit calls migrate/write. Services own source rechecks and model budget
 import hashlib
 import json
 import re
-import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sleepscape.models.base import OUTPUT_SCHEMA_ERRORS, TRANSPORT_NORMALIZATIONS
+from sleepscape.models.base import ERROR_CODES as MODEL_ERROR_CODES
+from sleepscape.models.base import TRANSPORT_NORMALIZATIONS
 from sleepscape.storage.repository import secure_database_files
+from sleepscape.storage.schema import check_optional_ddl, fact_database, schema_objects
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
 REPORT_VERSION = 1
@@ -36,60 +37,20 @@ STATES = frozenset(
         "abandoned",
     }
 )
-ERROR_CODES = (
-    frozenset(
-        {
-            "model_not_configured",
-            "model_configuration_invalid",
-            "model_key_missing",
-            "model_key_permissions",
-            "model_key_invalid",
-            "model_disabled",
-            "invalid_model_request",
-            "capability_unavailable",
-            "authentication_failed",
-            "permission_denied",
-            "model_unavailable",
-            "rate_limited",
-            "service_unavailable",
-            "http_error",
-            "network_error",
-            "request_timeout",
-            "response_too_large",
-            "invalid_response",
-            "invalid_json",
-            "output_schema_mismatch",
-            "output_truncated",
-            "model_mismatch",
-            "model_operation_failed",
-            "model_busy",
-            "budget_exhausted",
-            "model_check_failed",
-            "model_state_unavailable",
-            "model_deadline_exceeded",
-            "model_worker_failed",
-            "storage_capacity_critical",
-            "storage_capacity_restricted",
-            "storage_capacity_unavailable",
-            "analysis_output_invalid",
-            "analysis_input_invalid",
-            "input_changed",
-            "already_published",
-            "analysis_interrupted",
-            "invalid_analysis_input",
-            "invalid_analysis_output",
-            "model_insufficient_input",
-            "output_business_mismatch",
-            "analysis_not_ready",
-            "blocked_input_budget",
-        }
-    )
-    | OUTPUT_SCHEMA_ERRORS
-)
+ERROR_CODES = MODEL_ERROR_CODES | {
+    "analysis_output_invalid",
+    "analysis_input_invalid",
+    "input_changed",
+    "already_published",
+    "analysis_interrupted",
+    "invalid_analysis_input",
+    "invalid_analysis_output",
+    "analysis_not_ready",
+    "blocked_input_budget",
+}
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _ID = re.compile(r"[a-f0-9]{32}\Z")
 _CODE = re.compile(r"[a-z][a-z0-9_.-]{0,127}\Z")
-_BASE = {"runs", "raw_snapshots", "normalized_records", "requests"}
 _DDL = {
     "sleep_analysis_schema": """CREATE TABLE sleep_analysis_schema (
         version INTEGER PRIMARY KEY, created_at TEXT NOT NULL)""",
@@ -156,11 +117,7 @@ for _op in ("update", "delete"):
 
 
 def revisions_available(c):
-    objects = dict(
-        c.execute(
-            "SELECT name,sql FROM sqlite_master WHERE name IN (?,?,?,?)", tuple(_REVISION_DDL)
-        )
-    )
+    objects = schema_objects(c, _REVISION_DDL)
     if objects and objects != _REVISION_DDL:
         _fail("sleep_analysis_schema_invalid")
     return bool(objects)
@@ -299,22 +256,8 @@ def report_available(connection):
     if connection is None:
         return False
     try:
-        slots = ",".join("?" for _ in _DDL)
-        objects = dict(
-            connection.execute(
-                f"SELECT name,sql FROM sqlite_master WHERE name IN ({slots})", tuple(_DDL)
-            )
-        )
-        if not objects:
+        if not check_optional_ddl(connection, _DDL, SleepAnalysisStorageError, "sleep_analysis"):
             return False
-        if set(objects) != set(_DDL):
-            _fail("sleep_analysis_schema_incomplete")
-
-        def normalize(text):
-            return " ".join(text.lower().split())
-
-        if any(not objects[n] or normalize(objects[n]) != normalize(s) for n, s in _DDL.items()):
-            _fail("sleep_analysis_schema_invalid")
         rows = connection.execute("SELECT version,created_at FROM sleep_analysis_schema").fetchall()
         if len(rows) != 1 or rows[0][0] != REPORT_VERSION:
             _fail("sleep_analysis_schema_unsupported")
@@ -326,33 +269,14 @@ def report_available(connection):
         _fail("sleep_analysis_schema_invalid")
 
 
-@contextmanager
 def _database(data_dir, *, writable=False):
-    path = Path(data_dir) / "sleepscape.sqlite3"
-    connection = None
-    try:
-        if path.is_symlink() or path.parent.is_symlink():
-            _fail("sleep_analysis_source_unavailable")
-        if not path.exists() and not writable:
-            yield None
-            return
-        if not path.is_file():
-            _fail("sleep_analysis_source_unavailable")
-        mode = "rw" if writable else "ro"
-        connection = sqlite3.connect(path.resolve().as_uri() + f"?mode={mode}", uri=True, timeout=5)
-        connection.execute("PRAGMA foreign_keys=ON")
-        if not writable:
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("BEGIN")
-        tables = {
-            r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
-        if not _BASE <= tables:
-            _fail("sleep_analysis_base_schema_invalid")
-        yield connection
-    finally:
-        if connection is not None:
-            connection.close()
+    return fact_database(
+        data_dir,
+        writable=writable,
+        timeout=5,
+        error=SleepAnalysisStorageError,
+        prefix="sleep_analysis",
+    )
 
 
 @contextmanager

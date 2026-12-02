@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment import MeasurementProfile
@@ -37,7 +37,7 @@ def local(tmp_path):
 
 @pytest.fixture
 def batch():
-    return json.loads((ROOT / "tests/fixtures/environment-batch.json").read_text())
+    return sample_batch()
 
 
 class Clock:

@@ -13,6 +13,20 @@ const add = (parent, ...children) => {
     children.filter(Boolean).forEach((child) => parent.append(child));
     return parent;
 };
+export function factList(rows, className = "analysis-facts") {
+    const list = el("dl", className);
+    for (const [label, value] of rows) add(list, el("dt", "", label), el("dd", "", value));
+    return list;
+}
+
+export function taskPanel(name, title) {
+    const panel = el("section", `card analysis-card ${name}-card`);
+    panel.id = `${name}-status-panel`;
+    panel.setAttribute("aria-label", title);
+    panel.setAttribute("aria-live", "polite");
+    return add(panel, el("h2", "", title));
+}
+
 const button = (label, callback, className = "") => {
     const node = el("button", className, label);
     node.type = "button";

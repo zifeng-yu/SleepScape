@@ -32,11 +32,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
-def isolate(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+def isolate(monkeypatch, isolated_workspace):
 
     def forbidden(*_args, **_kwargs):
         pytest.fail("Daily acceptance must not contact an account, model, or network")

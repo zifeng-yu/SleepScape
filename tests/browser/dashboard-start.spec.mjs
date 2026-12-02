@@ -1,15 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "2026-11-09";
 
-test.beforeEach(async ({ request, page }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBeTruthy();
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => {
-        throw new Error(`Browser runtime error: ${error.message}`);
-    });
-});
+test.beforeEach(checkDemo);
 
 // Keep the common disposable fixture unrestricted for existing tests. Only this
 // browser receives the public display policy; real service bounds have separate

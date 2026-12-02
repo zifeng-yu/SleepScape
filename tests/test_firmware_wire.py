@@ -111,13 +111,11 @@ def run_native(native, command, scenario="full", payload=None):
 
 
 @pytest.fixture
-def web(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+def web(isolated_workspace):
     profile = sample_profile()
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data", environment_ingest_enabled=True)
+    settings = Settings(
+        _env_file=None, data_dir=isolated_workspace / "data", environment_ingest_enabled=True
+    )
     storage.register(settings.data_dir, "synthetic-device", "synthetic-profile", profile, TOKEN)
     historical = profile.model_dump(mode="json")
     historical.pop("light_measurement")

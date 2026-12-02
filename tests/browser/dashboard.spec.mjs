@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "2026-11-09";
 const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
@@ -6,15 +7,7 @@ const timelineResponse = (response) =>
     response.url().includes(`/nights/${NIGHT}/timeline?`) &&
     response.status() === 200;
 
-test.beforeEach(async ({ request, page }) => {
-    // This guard must pass before opening or capturing any dashboard page.
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBeTruthy();
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => {
-        throw new Error(`Browser runtime error: ${error.message}`);
-    });
-});
+test.beforeEach(checkDemo);
 
 async function openNight(page) {
     await page.goto(NIGHT_URL);

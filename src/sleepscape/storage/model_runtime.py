@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fcntl
-import json
 import os
 import re
 import stat
@@ -15,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from sleepscape.models.audit import safe_usage
 from sleepscape.models.base import ERROR_CODES, ModelError
+from sleepscape.storage.ledger import ledger_time, private_directory, read_ledger, write_ledger
 from sleepscape.storage.usage import CapacityError, require_capacity
 
 DAILY_LIMIT = 30
@@ -43,43 +43,17 @@ _FIELDS = {
 }
 
 
-def _time(value: object) -> datetime:
-    if not isinstance(value, str) or len(value) > 40:
-        raise ValueError
-    instant = datetime.fromisoformat(value)
-    if instant.tzinfo is None:
-        raise ValueError
-    return instant.astimezone(UTC)
-
-
 def instant(now: datetime) -> str:
     if now.tzinfo is None:
         raise ModelError("model_state_unavailable")
     return now.astimezone(UTC).isoformat()
 
 
-def _directory(path: Path, *, create: bool = False) -> bool:
-    # Check the complete path rather than resolving symlinks away.
-    absolute = path.absolute()
-    if any(part.is_symlink() for part in (absolute, *absolute.parents)):
-        raise ModelError("model_state_unavailable")
-    if not absolute.exists():
-        if not create:
-            return False
-        absolute.mkdir(parents=True, mode=0o700)
-    mode = absolute.stat().st_mode
-    if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) & 0o077:
-        raise ModelError("model_state_unavailable")
-    return True
-
-
-def _no_duplicates(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError
-        result[key] = value
-    return result
+def _directory(path, *, create=False):
+    try:
+        return private_directory(path, create=create)
+    except ValueError:
+        raise ModelError("model_state_unavailable") from None
 
 
 def _validate(value: object) -> dict:
@@ -106,7 +80,7 @@ def _validate(value: object) -> dict:
             row["fingerprint"]
         ):
             raise ValueError
-        start = _time(row["started_at"])
+        start = ledger_time(row["started_at"])
         if previous and start < previous:
             raise ValueError
         previous = start
@@ -120,7 +94,7 @@ def _validate(value: object) -> dict:
         if row["status"] == "running":
             if row["finished_at"] is not None or row["code"] is not None:
                 raise ValueError
-        elif _time(row["finished_at"]) < start:
+        elif ledger_time(row["finished_at"]) < start:
             raise ValueError
         if row["code"] is not None and row["code"] not in ERROR_CODES:
             raise ValueError
@@ -148,22 +122,10 @@ def _validate(value: object) -> dict:
 def read_state(data_dir: Path) -> dict:
     """GET-safe: no mkdir, chmod, repair, credential read, or network."""
     try:
+        empty = {"schema_version": 1, "attempts": []}
         if not _directory(data_dir):
-            return {"schema_version": 1, "attempts": []}
-        path = data_dir / STATE_FILE
-        try:
-            descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
-            return {"schema_version": 1, "attempts": []}
-        with os.fdopen(descriptor, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-                raise ValueError
-            raw = stream.read(MAX_STATE_BYTES + 1)
-        if len(raw) > MAX_STATE_BYTES:
-            raise ValueError
-        value = json.loads(raw, object_pairs_hook=_no_duplicates)
-        return _validate(value)
+            return empty
+        return _validate(read_ledger(data_dir / STATE_FILE, MAX_STATE_BYTES, missing=empty))
     except ModelError:
         raise
     except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
@@ -172,7 +134,7 @@ def read_state(data_dir: Path) -> dict:
 
 def budget(state: dict, now: datetime) -> dict:
     day = now.astimezone(ZONE).date().isoformat()
-    if any(_time(row["started_at"]) > now.astimezone(UTC) for row in state["attempts"]):
+    if any(ledger_time(row["started_at"]) > now.astimezone(UTC) for row in state["attempts"]):
         raise ModelError("model_state_unavailable")
     used = sum(row["day"] == day for row in state["attempts"])
     return {"limit": DAILY_LIMIT, "used": used, "remaining": max(0, DAILY_LIMIT - used)}
@@ -182,27 +144,7 @@ def _write(data_dir: Path, state: dict) -> None:
     try:
         _validate(state)
         _directory(data_dir)
-        path = data_dir / STATE_FILE
-        if path.is_symlink():
-            raise ValueError
-        encoded = json.dumps(state, separators=(",", ":"), allow_nan=False).encode()
-        if len(encoded) > MAX_STATE_BYTES:
-            raise ValueError
-        temporary = data_dir / f".{STATE_FILE}-{uuid4().hex}.tmp"
-        try:
-            descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, path)
-            directory_fd = os.open(data_dir, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_ledger(data_dir / STATE_FILE, state, MAX_STATE_BYTES)
     except ModelError:
         raise
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):
@@ -228,7 +170,9 @@ class RuntimeSession:
         if self.state["attempts"]:
             latest = self.state["attempts"][-1]
             if latest["retry_after"] and latest["finished_at"]:
-                retry_at = _time(latest["finished_at"]) + timedelta(seconds=latest["retry_after"])
+                retry_at = ledger_time(latest["finished_at"]) + timedelta(
+                    seconds=latest["retry_after"]
+                )
                 if now.astimezone(UTC) < retry_at:
                     raise ModelError("rate_limited", retry_after=latest["retry_after"])
         earliest = now.astimezone(ZONE).date() - timedelta(days=RETENTION_DAYS - 1)
@@ -269,7 +213,7 @@ class RuntimeSession:
         row = next((row for row in self.state["attempts"] if row["id"] == attempt_id), None)
         if row is None or row["status"] != "running":
             raise ModelError("model_state_unavailable")
-        end = max(now.astimezone(UTC), _time(row["started_at"]))
+        end = max(now.astimezone(UTC), ledger_time(row["started_at"]))
         row.update(
             status="failed" if error else "verified",
             finished_at=instant(end),

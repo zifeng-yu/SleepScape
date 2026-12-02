@@ -1,13 +1,11 @@
 """Synthetic acceptance for bounded, coherent, fail-closed environment reads."""
 
 import copy
-import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 
 from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.storage import environment
@@ -16,7 +14,6 @@ from sleepscape.storage.environment_reader import WINDOW_SQL, EnvironmentReader,
 from sleepscape.storage.reader import StorageReadError
 from sleepscape.storage.repository import Repository
 
-FIXTURES = Path(__file__).parent / "fixtures"
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
@@ -24,7 +21,7 @@ START = datetime(2026, 1, 1, tzinfo=UTC)
 def seeded(tmp_path):
     data_dir = tmp_path / "synthetic"
     profile = sample_profile()
-    payload = json.loads((FIXTURES / "environment-batch.json").read_bytes())
+    payload = sample_batch()
     environment.register_local(data_dir, payload["device_id"], "synthetic-profile", profile)
     environment.ingest(data_dir, payload["device_id"], EnvironmentBatch.model_validate(payload))
     migrate_index(data_dir)

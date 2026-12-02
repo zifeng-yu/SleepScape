@@ -1,14 +1,11 @@
 """Synthetic derived-time migration, replay, and transaction protections."""
 
 import copy
-import json
-import os
 import sqlite3
 from pathlib import Path
 
 import pytest
-import requests
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment import (
@@ -20,25 +17,12 @@ from sleepscape.services.backup import BackupError, check_restore, create_backup
 from sleepscape.storage import environment as facts
 from sleepscape.storage import environment_index as index
 
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture(autouse=True)
-def isolation(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Time-index acceptance must never access a network")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture
 def payload():
-    return json.loads((FIXTURES / "environment-batch.json").read_bytes())
+    return sample_batch()
 
 
 @pytest.fixture

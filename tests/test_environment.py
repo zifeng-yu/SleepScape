@@ -4,14 +4,12 @@ import base64
 import copy
 import hashlib
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path
 
 import pytest
-import requests
-from environment_samples import sample_profile
+from environment_samples import sample_batch, sample_profile
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -31,26 +29,15 @@ from sleepscape.storage.repository import Repository
 from sleepscape.web.device_security import INGEST_PATH, DeviceGate
 from sleepscape.web.security import save_password
 
-FIXTURES = Path(__file__).parent / "fixtures"
 TOKEN = "synthetic_" + "x" * 43
 
 
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Environment acceptance must never contact Garmin")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture
 def payload():
-    return json.loads((FIXTURES / "environment-batch.json").read_bytes())
+    return sample_batch()
 
 
 @pytest.fixture

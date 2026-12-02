@@ -2,7 +2,6 @@
 
 import time
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sleepscape.domain.analysis_readiness import POLICY_VERSION
@@ -21,7 +20,7 @@ from sleepscape.resources import (
     prompt_metadata,
     validate_model_output,
 )
-from sleepscape.services.backup import check_restore, create_backup
+from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.services.model_call import call_model
 from sleepscape.services.sleep_inputs import read_snapshot
 from sleepscape.storage import model_runtime as runtime
@@ -79,8 +78,7 @@ def prepare_reports(settings):
             raise store.SleepAnalysisStorageError("sleep_analysis_not_initialized")
         if store.report_available(reader.connection):
             return {"status": "already_initialized", "schema_version": 1, "backup_verified": False}
-    backup = create_backup(settings)
-    check_restore(settings, Path(backup["backup_path"]))
+    backup_and_check_restore(settings)
     return {**store.migrate_reports(settings.data_dir), "backup_verified": True}
 
 
@@ -490,8 +488,7 @@ def run_analysis(
                     "code": "sleep_analysis_not_initialized",
                 }
         if revise:
-            backup = create_backup(settings)
-            check_restore(settings, Path(backup["backup_path"]))
+            backup_and_check_restore(settings)
         days = (
             [day]
             if day is not None

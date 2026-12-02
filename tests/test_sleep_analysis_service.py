@@ -2,7 +2,6 @@
 
 import copy
 import json
-import os
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -27,6 +26,7 @@ from sleepscape.resources import (
 )
 from sleepscape.services import daily, readiness
 from sleepscape.services import sleep_analysis as service
+from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.services.sleep_inputs import read_snapshot
 from sleepscape.storage import environment, morning_feeling
 from sleepscape.storage import model_runtime as runtime
@@ -40,11 +40,7 @@ data = readiness_data
 
 
 @pytest.fixture(autouse=True)
-def isolate(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+def isolate(isolated_workspace, monkeypatch):
 
     def forbidden(*args, **kwargs):
         pytest.fail("Synthetic report tests must never contact a real service")
@@ -890,7 +886,5 @@ def test_manual_new_prompt_preserves_old_report_until_valid_replacement(prepared
     assert revised["input"]["prompt_hash"] == updated["prompt_sha256"]
     assert len(store.read_attempts(settings.data_dir, str(DAY))) == 3
     assert run(settings, revise=True)["model_calls"] == 0
-    backup = service.create_backup(settings)
-    from pathlib import Path
-
-    service.check_restore(settings, Path(backup["backup_path"]))
+    saved, restored = backup_and_check_restore(settings)
+    assert saved["status"] == restored["status"] == "verified"

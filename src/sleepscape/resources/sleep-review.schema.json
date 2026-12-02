@@ -6,127 +6,67 @@
       "window": {
         "type": "object",
         "properties": {
-          "start_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "visible_n": {
-            "$ref": "#/$defs/nights"
-          },
-          "eligible_n": {
-            "$ref": "#/$defs/nights"
-          }
+          "start_date": {"type": "string", "format": "date"},
+          "end_date": {"type": "string", "format": "date"},
+          "visible_n": {"$ref": "#/$defs/nights"},
+          "eligible_n": {"$ref": "#/$defs/nights"}
         },
-        "required": [
-          "start_date",
-          "end_date",
-          "visible_n",
-          "eligible_n"
-        ],
+        "required": ["start_date", "end_date", "visible_n", "eligible_n"],
         "additionalProperties": false
       },
       "quality": {
         "type": "object",
         "properties": {
-          "feeling_state": {
-            "enum": [
-              "available",
-              "not_prepared",
-              "unavailable"
-            ]
-          },
+          "feeling_state": {"enum": ["available", "not_prepared", "unavailable"]},
           "feeling_counts": {
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
-                  "poor": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 7
-                  },
-                  "fair": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 7
-                  },
-                  "good": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 7
-                  },
-                  "unfilled": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 7
-                  }
+                  "poor": {"type": "integer", "minimum": 0, "maximum": 7},
+                  "fair": {"type": "integer", "minimum": 0, "maximum": 7},
+                  "good": {"type": "integer", "minimum": 0, "maximum": 7},
+                  "unfilled": {"type": "integer", "minimum": 0, "maximum": 7}
                 },
-                "required": [
-                  "poor",
-                  "fair",
-                  "good",
-                  "unfilled"
-                ],
+                "required": ["poor", "fair", "good", "unfilled"],
                 "additionalProperties": false
               },
-              {
-                "type": "null"
-              }
+              {"type": "null"}
             ]
           },
           "limits": {
             "type": "array",
             "minItems": 0,
             "maxItems": 48,
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z][a-z_0-9]{0,79}$"
-            }
+            "items": {"type": "string", "pattern": "^[a-z][a-z_0-9]{0,79}$"}
           }
         },
-        "required": [
-          "feeling_state",
-          "feeling_counts",
-          "limits"
-        ],
+        "required": ["feeling_state", "feeling_counts", "limits"],
         "additionalProperties": false
       },
       "aggregates": {
         "type": "array",
         "minItems": 1,
         "maxItems": 34,
-        "items": {
-          "$ref": "#/$defs/aggregate"
-        }
+        "items": {"$ref": "#/$defs/aggregate"}
       },
       "comparisons": {
         "type": "array",
         "minItems": 0,
         "maxItems": 34,
-        "items": {
-          "$ref": "#/$defs/comparison"
-        }
+        "items": {"$ref": "#/$defs/comparison"}
       },
       "nights": {
         "type": "array",
         "minItems": 1,
         "maxItems": 7,
-        "items": {
-          "$ref": "#/$defs/night"
-        }
+        "items": {"$ref": "#/$defs/night"}
       },
       "examples": {
         "type": "array",
         "minItems": 1,
         "maxItems": 2,
-        "items": {
-          "type": "string",
-          "pattern": "^N[1-7]$"
-        },
+        "items": {"type": "string", "pattern": "^N[1-7]$"},
         "uniqueItems": true
       },
       "pair_checks": {
@@ -136,10 +76,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "id": {
-              "type": "string",
-              "pattern": "^P([1-9]|10)$"
-            },
+            "id": {"type": "string", "pattern": "^P([1-9]|10)$"},
             "metric": {
               "enum": [
                 "sleep_seconds",
@@ -156,44 +93,21 @@
             },
             "example": {
               "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^N[1-7]$"
-              },
+              "items": {"type": "string", "pattern": "^N[1-7]$"},
               "uniqueItems": true,
               "maxItems": 2,
               "minItems": 2
             },
             "counterexample": {
               "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^N[1-7]$"
-              },
+              "items": {"type": "string", "pattern": "^N[1-7]$"},
               "uniqueItems": true,
               "maxItems": 2
             },
-            "max_duration_gap_seconds": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "pair_n": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 21
-            },
-            "night_n": {
-              "type": "integer",
-              "minimum": 2,
-              "maximum": 7
-            },
-            "text": {
-              "type": "string",
-              "maxLength": 100
-            }
+            "max_duration_gap_seconds": {"type": ["number", "null"], "minimum": 0},
+            "pair_n": {"type": "integer", "minimum": 1, "maximum": 21},
+            "night_n": {"type": "integer", "minimum": 2, "maximum": 7},
+            "text": {"type": "string", "maxLength": 100}
           },
           "required": [
             "id",
@@ -208,28 +122,14 @@
         }
       }
     },
-    "required": [
-      "window",
-      "quality",
-      "aggregates",
-      "comparisons",
-      "nights",
-      "examples"
-    ],
+    "required": ["window", "quality", "aggregates", "comparisons", "nights", "examples"],
     "additionalProperties": false,
     "$defs": {
-      "nights": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 7
-      },
+      "nights": {"type": "integer", "minimum": 1, "maximum": 7},
       "aggregate": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^A[1-9][0-9]?$"
-          },
+          "id": {"type": "string", "pattern": "^A[1-9][0-9]?$"},
           "metric": {
             "enum": [
               "sleep_seconds",
@@ -244,53 +144,23 @@
               "sound_relative"
             ]
           },
-          "unit": {
-            "enum": [
-              "s",
-              "bpm",
-              "ms",
-              "load",
-              "degC",
-              "percent",
-              "lx",
-              "dBFS"
-            ]
-          },
+          "unit": {"enum": ["s", "bpm", "ms", "load", "degC", "percent", "lx", "dBFS"]},
           "environment_group": {
             "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^G[1-7]$"
-              },
-              {
-                "type": "null"
-              }
+              {"type": "string", "pattern": "^G[1-7]$"},
+              {"type": "null"}
             ]
           },
-          "median": {
-            "type": "number"
-          },
-          "valid_n": {
-            "$ref": "#/$defs/nights"
-          }
+          "median": {"type": "number"},
+          "valid_n": {"$ref": "#/$defs/nights"}
         },
-        "required": [
-          "id",
-          "metric",
-          "unit",
-          "environment_group",
-          "median",
-          "valid_n"
-        ],
+        "required": ["id", "metric", "unit", "environment_group", "median", "valid_n"],
         "additionalProperties": false
       },
       "comparison": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^C[1-9][0-9]?$"
-          },
+          "id": {"type": "string", "pattern": "^C[1-9][0-9]?$"},
           "metric": {
             "enum": [
               "sleep_seconds",
@@ -305,48 +175,18 @@
               "sound_relative"
             ]
           },
-          "unit": {
-            "enum": [
-              "s",
-              "bpm",
-              "ms",
-              "load",
-              "degC",
-              "percent",
-              "lx",
-              "dBFS"
-            ]
-          },
+          "unit": {"enum": ["s", "bpm", "ms", "load", "degC", "percent", "lx", "dBFS"]},
           "environment_group": {
             "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^G[1-7]$"
-              },
-              {
-                "type": "null"
-              }
+              {"type": "string", "pattern": "^G[1-7]$"},
+              {"type": "null"}
             ]
           },
-          "poor_n": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 7
-          },
-          "good_n": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 7
-          },
-          "poor_median": {
-            "type": "number"
-          },
-          "good_median": {
-            "type": "number"
-          },
-          "difference": {
-            "type": "number"
-          }
+          "poor_n": {"type": "integer", "minimum": 2, "maximum": 7},
+          "good_n": {"type": "integer", "minimum": 2, "maximum": 7},
+          "poor_median": {"type": "number"},
+          "good_median": {"type": "number"},
+          "difference": {"type": "number"}
         },
         "required": [
           "id",
@@ -364,53 +204,22 @@
       "night": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^N[1-7]$"
-          },
-          "night_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "quality": {
-            "enum": [
-              "complete",
-              "with_gaps"
-            ]
-          },
+          "id": {"type": "string", "pattern": "^N[1-7]$"},
+          "night_date": {"type": "string", "format": "date"},
+          "quality": {"enum": ["complete", "with_gaps"]},
           "metrics": {
             "type": "object",
             "properties": {
-              "sleep_seconds": {
-                "type": "number"
-              },
-              "sleep_start_offset_seconds": {
-                "type": "number"
-              },
-              "sleep_end_offset_seconds": {
-                "type": "number"
-              },
-              "average_heart_rate": {
-                "type": "number"
-              },
-              "night_average_hrv": {
-                "type": "number"
-              },
-              "training_load": {
-                "type": "number"
-              },
-              "temperature_c": {
-                "type": "number"
-              },
-              "relative_humidity_pct": {
-                "type": "number"
-              },
-              "illuminance_lux": {
-                "type": "number"
-              },
-              "sound_relative": {
-                "type": "number"
-              }
+              "sleep_seconds": {"type": "number"},
+              "sleep_start_offset_seconds": {"type": "number"},
+              "sleep_end_offset_seconds": {"type": "number"},
+              "average_heart_rate": {"type": "number"},
+              "night_average_hrv": {"type": "number"},
+              "training_load": {"type": "number"},
+              "temperature_c": {"type": "number"},
+              "relative_humidity_pct": {"type": "number"},
+              "illuminance_lux": {"type": "number"},
+              "sound_relative": {"type": "number"}
             },
             "required": [
               "sleep_seconds",
@@ -428,23 +237,10 @@
             "type": "array",
             "minItems": 0,
             "maxItems": 48,
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z][a-z_0-9]{0,79}$"
-            }
+            "items": {"type": "string", "pattern": "^[a-z][a-z_0-9]{0,79}$"}
           },
-          "environment_group": {
-            "type": "string",
-            "pattern": "^G[1-7]$"
-          },
-          "feeling": {
-            "enum": [
-              "poor",
-              "fair",
-              "good",
-              null
-            ]
-          }
+          "environment_group": {"type": "string", "pattern": "^G[1-7]$"},
+          "feeling": {"enum": ["poor", "fair", "good", null]}
         },
         "required": [
           "id",
@@ -463,122 +259,75 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
-      "summary": {
-        "$ref": "#/$defs/observation"
-      },
+      "summary": {"$ref": "#/$defs/observation"},
       "observations": {
         "type": "array",
         "minItems": 1,
         "maxItems": 3,
-        "items": {
-          "$ref": "#/$defs/observation"
-        }
+        "items": {"$ref": "#/$defs/observation"}
       },
       "hypotheses": {
         "type": "array",
         "minItems": 0,
         "maxItems": 1,
-        "items": {
-          "$ref": "#/$defs/hypothesis"
-        }
+        "items": {"$ref": "#/$defs/hypothesis"}
       },
       "actions": {
         "type": "array",
         "minItems": 0,
         "maxItems": 1,
-        "items": {
-          "$ref": "#/$defs/action"
-        }
+        "items": {"$ref": "#/$defs/action"}
       }
     },
-    "required": [
-      "summary",
-      "observations",
-      "hypotheses",
-      "actions"
-    ],
+    "required": ["summary", "observations", "hypotheses", "actions"],
     "additionalProperties": false,
     "$defs": {
-      "text": {
-        "type": "string",
-        "maxLength": 240,
-        "minLength": 1
-      },
+      "text": {"type": "string", "maxLength": 240, "minLength": 1},
       "observation": {
         "type": "object",
         "properties": {
-          "text": {
-            "$ref": "#/$defs/text"
-          },
+          "text": {"$ref": "#/$defs/text"},
           "evidence_ids": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[ACNP][1-9][0-9]?$"
-            },
+            "items": {"type": "string", "pattern": "^[ACNP][1-9][0-9]?$"},
             "minItems": 1,
             "maxItems": 6,
             "uniqueItems": true
           }
         },
-        "required": [
-          "text",
-          "evidence_ids"
-        ],
+        "required": ["text", "evidence_ids"],
         "additionalProperties": false
       },
       "hypothesis": {
         "type": "object",
         "properties": {
-          "text": {
-            "$ref": "#/$defs/text"
-          },
+          "text": {"$ref": "#/$defs/text"},
           "evidence_ids": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[ACNP][1-9][0-9]?$"
-            },
+            "items": {"type": "string", "pattern": "^[ACNP][1-9][0-9]?$"},
             "minItems": 1,
             "maxItems": 6,
             "uniqueItems": true
           },
-          "alternative": {
-            "$ref": "#/$defs/text"
-          }
+          "alternative": {"$ref": "#/$defs/text"}
         },
-        "required": [
-          "text",
-          "evidence_ids",
-          "alternative"
-        ],
+        "required": ["text", "evidence_ids", "alternative"],
         "additionalProperties": false
       },
       "action": {
         "type": "object",
         "properties": {
-          "text": {
-            "$ref": "#/$defs/text"
-          },
+          "text": {"$ref": "#/$defs/text"},
           "evidence_ids": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[ACNP][1-9][0-9]?$"
-            },
+            "items": {"type": "string", "pattern": "^[ACNP][1-9][0-9]?$"},
             "minItems": 1,
             "maxItems": 6,
             "uniqueItems": true
           },
-          "observe": {
-            "$ref": "#/$defs/text"
-          }
+          "observe": {"$ref": "#/$defs/text"}
         },
-        "required": [
-          "text",
-          "evidence_ids",
-          "observe"
-        ],
+        "required": ["text", "evidence_ids", "observe"],
         "additionalProperties": false
       }
     }
@@ -586,38 +335,16 @@
   "observations": {
     "type": "object",
     "properties": {
-      "target_date": {
-        "type": "string",
-        "format": "date"
-      },
+      "target_date": {"type": "string", "format": "date"},
       "window": {
         "type": "object",
         "properties": {
-          "start_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "visible_n": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 7
-          },
-          "eligible_n": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 7
-          }
+          "start_date": {"type": "string", "format": "date"},
+          "end_date": {"type": "string", "format": "date"},
+          "visible_n": {"type": "integer", "minimum": 1, "maximum": 7},
+          "eligible_n": {"type": "integer", "minimum": 1, "maximum": 7}
         },
-        "required": [
-          "start_date",
-          "end_date",
-          "visible_n",
-          "eligible_n"
-        ],
+        "required": ["start_date", "end_date", "visible_n", "eligible_n"],
         "additionalProperties": false
       },
       "nights": {
@@ -627,26 +354,14 @@
         "items": {
           "type": "object",
           "properties": {
-            "night_date": {
-              "type": "string",
-              "format": "date"
-            },
+            "night_date": {"type": "string", "format": "date"},
             "sleep_window_utc": {
               "type": "object",
               "properties": {
-                "start_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "end_at": {
-                  "type": "string",
-                  "format": "date-time"
-                }
+                "start_at": {"type": "string", "format": "date-time"},
+                "end_at": {"type": "string", "format": "date-time"}
               },
-              "required": [
-                "start_at",
-                "end_at"
-              ],
+              "required": ["start_at", "end_at"],
               "additionalProperties": false
             },
             "measurements": {
@@ -656,90 +371,38 @@
               "additionalProperties": {
                 "type": "object",
                 "properties": {
-                  "value": {
-                    "type": "number"
-                  },
-                  "unit": {
-                    "type": "string",
-                    "maxLength": 20
-                  }
+                  "value": {"type": "number"},
+                  "unit": {"type": "string", "maxLength": 20}
                 },
-                "required": [
-                  "value",
-                  "unit"
-                ],
+                "required": ["value", "unit"],
                 "additionalProperties": false
               }
             },
-            "quality": {
-              "enum": [
-                "complete",
-                "with_gaps"
-              ]
-            },
+            "quality": {"enum": ["complete", "with_gaps"]},
             "limits": {
               "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_]{1,79}$"
-              }
+              "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,79}$"}
             },
-            "morning_feeling": {
-              "enum": [
-                null,
-                "poor",
-                "fair",
-                "good"
-              ]
-            },
-            "environment_group": {
-              "type": "string",
-              "pattern": "^G[1-7]$"
-            },
+            "morning_feeling": {"enum": [null, "poor", "fair", "good"]},
+            "environment_group": {"type": "string", "pattern": "^G[1-7]$"},
             "sound_events": {
               "type": "array",
               "maxItems": 8,
               "items": {
                 "type": "object",
                 "properties": {
-                  "start_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "end_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "active_seconds": {
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "max_1s_rms_dbfs": {
-                    "type": "number",
-                    "minimum": -200,
-                    "maximum": 0
-                  },
-                  "merged": {
-                    "type": "boolean"
-                  }
+                  "start_at": {"type": "string", "format": "date-time"},
+                  "end_at": {"type": "string", "format": "date-time"},
+                  "active_seconds": {"type": "number", "minimum": 0},
+                  "max_1s_rms_dbfs": {"type": "number", "minimum": -200, "maximum": 0},
+                  "merged": {"type": "boolean"}
                 },
-                "required": [
-                  "start_at",
-                  "end_at",
-                  "active_seconds",
-                  "max_1s_rms_dbfs",
-                  "merged"
-                ],
+                "required": ["start_at", "end_at", "active_seconds", "max_1s_rms_dbfs", "merged"],
                 "additionalProperties": false
               }
             },
             "sound_event_status": {
-              "enum": [
-                "available",
-                "none_detected",
-                "unavailable",
-                "context_truncated"
-              ]
+              "enum": ["available", "none_detected", "unavailable", "context_truncated"]
             }
           },
           "required": [
@@ -757,11 +420,7 @@
         }
       }
     },
-    "required": [
-      "target_date",
-      "window",
-      "nights"
-    ],
+    "required": ["target_date", "window", "nights"],
     "additionalProperties": false
   }
 }

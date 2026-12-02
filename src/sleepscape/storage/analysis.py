@@ -9,13 +9,13 @@ import json
 import math
 import re
 import sqlite3
-from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import UUID
 
 from sleepscape.domain.analysis_readiness import READABLE_COVERAGE_POLICIES
 from sleepscape.storage.repository import secure_database_files
+from sleepscape.storage.schema import check_optional_ddl, fact_database
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
 ANALYSIS_VERSION = 1
@@ -23,7 +23,6 @@ ANALYSIS_TABLES = ("analysis_schema", "analysis_readiness_checks", "analysis_rea
 MAX_RESULT_BYTES = 4 * 1024 * 1024
 MAX_BATCH_RESULTS = 31
 MAX_READ_DATES = 92
-_BASE_TABLES = {"runs", "raw_snapshots", "normalized_records", "requests"}
 _BASE_FIELDS = {
     "policy_version",
     "night_date",
@@ -474,25 +473,8 @@ def _validate_payload(value: dict) -> tuple[str, str]:
 def analysis_available(connection: sqlite3.Connection) -> bool:
     """Validate the optional schema and immutable-audit guards without writing."""
     try:
-        placeholders = ",".join("?" for _ in _DDL)
-        objects = dict(
-            connection.execute(
-                f"SELECT name,sql FROM sqlite_master WHERE name IN ({placeholders})", tuple(_DDL)
-            )
-        )
-        if not objects:
+        if not check_optional_ddl(connection, _DDL, AnalysisStorageError, "analysis"):
             return False
-        if set(objects) != set(_DDL):
-            _fail("analysis_schema_incomplete")
-
-        def normalize(text):
-            return " ".join(text.lower().split())
-
-        if any(
-            not objects[name] or normalize(objects[name]) != normalize(sql)
-            for name, sql in _DDL.items()
-        ):
-            _fail("analysis_schema_invalid")
         rows = connection.execute("SELECT version,created_at FROM analysis_schema").fetchall()
         if len(rows) != 1 or rows[0][0] != ANALYSIS_VERSION:
             _fail("analysis_schema_unsupported")
@@ -507,34 +489,10 @@ def analysis_available(connection: sqlite3.Connection) -> bool:
         _fail("analysis_schema_invalid")
 
 
-@contextmanager
-def _database(data_dir: Path, *, writable=False):
-    path = Path(data_dir) / "sleepscape.sqlite3"
-    connection = None
-    try:
-        if path.is_symlink() or path.parent.is_symlink():
-            _fail("analysis_source_unavailable")
-        if not path.exists() and not writable:
-            yield None
-            return
-        if not path.is_file():
-            _fail("analysis_source_unavailable")
-        mode = "rw" if writable else "ro"
-        connection = sqlite3.connect(path.resolve().as_uri() + f"?mode={mode}", uri=True, timeout=3)
-        connection.execute("PRAGMA foreign_keys=ON")
-        if not writable:
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("BEGIN")
-        tables = {
-            row[0]
-            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
-        if not _BASE_TABLES <= tables:
-            _fail("analysis_base_schema_invalid")
-        yield connection
-    finally:
-        if connection is not None:
-            connection.close()
+def _database(data_dir, *, writable=False):
+    return fact_database(
+        data_dir, writable=writable, timeout=3, error=AnalysisStorageError, prefix="analysis"
+    )
 
 
 def migrate_analysis(data_dir: Path) -> dict:

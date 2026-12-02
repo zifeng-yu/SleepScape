@@ -1,7 +1,6 @@
 """Maintenance GET exposes bounded metadata, never executes or repairs maintenance."""
 
 import json
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.request import OpenerDirector
@@ -22,11 +21,7 @@ PRIVATE = "SYNTHETIC_PRIVATE_BACKUP_DESTINATION"
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for key in tuple(os.environ):
-        if key.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(key)
+def settings(isolated_workspace, monkeypatch):
 
     def forbidden(*args, **kwargs):
         pytest.fail("Maintenance GET must not execute maintenance or external requests")
@@ -36,7 +31,7 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.setattr(maintenance, "run_maintenance", forbidden)
     return Settings(
         _env_file=None,
-        data_dir=tmp_path.resolve() / "data",
+        data_dir=isolated_workspace.resolve() / "data",
         llm_config_file=Path(__file__).resolve().parents[1] / "configs/models.toml",
     )
 

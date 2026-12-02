@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "2026-11-09";
 const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
@@ -8,12 +9,7 @@ const CHECKED = "2026-11-09T09:05:00+08:00";
 const CHANNELS = ["temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative"];
 
 // All health inputs below are synthetic. Never target the private dashboard.
-test.beforeEach(async ({ request, page }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBe(true);
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => { throw error; });
-});
+test.beforeEach(checkDemo);
 
 function gap(overrides = {}) {
     return {

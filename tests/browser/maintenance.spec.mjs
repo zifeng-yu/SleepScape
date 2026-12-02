@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const CARD = "#maintenance-status-panel";
 
@@ -21,12 +22,7 @@ function maintenance(status = "completed", diskState = "normal") {
     };
 }
 
-test.beforeEach(async ({ page, request }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBeTruthy();
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => { throw new Error(`Browser runtime error: ${error.message}`); });
-});
+test.beforeEach(checkDemo);
 
 async function routeMaintenance(page, value) {
     await page.route("**/api/v1/status", async (route) => {

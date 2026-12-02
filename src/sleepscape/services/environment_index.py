@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sleepscape.config import Settings
-from sleepscape.services.backup import TABLES, _copy, _validate, check_restore, create_backup
+from sleepscape.services.backup import TABLES, _copy, _validate, backup_and_check_restore
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, EnvironmentError
 from sleepscape.storage.environment_index import INDEX_TABLES, migrate_index, rebuild_index
 from sleepscape.storage.reports import write_private_json
@@ -82,8 +82,7 @@ def prepare_environment_index(settings: Settings, force: bool = False) -> dict:
             present = _present(source)
         backed_up = not present or force
         if backed_up:
-            saved = create_backup(settings)
-            check_restore(settings, Path(saved["backup_path"]))
+            backup_and_check_restore(settings)
         schema = migrate_index(settings.data_dir)
         result = rebuild_index(settings.data_dir, force=force)
         return {

@@ -1,6 +1,6 @@
 /* Read-only daily collection metadata. Unknown fields and raw errors never render. */
-import { add, el } from "./dom.js";
-import { createTimeFormatter, validDate } from "./format.js";
+import { add, el, factList, taskPanel } from "./dom.js";
+import { createTimeFormatter, validDate, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
 
 const STATES = {
     not_run: "尚未运行",
@@ -47,27 +47,13 @@ const OBSERVATIONS = {
     not_collected: "尚未采集",
     unknown: "睡眠记录状态未确认",
 };
-const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const known = (table, value, fallback) => typeof value === "string" && Object.hasOwn(table, value) ? table[value] : fallback;
-const count = (value, max = 1000000) => Number.isSafeInteger(value) && value >= 0 && value <= max;
 const day = (value) => typeof value === "string" && /^20\d\d-/.test(value) && validDate(value);
-const stamp = (value) => typeof value === "string" && value.length <= 40 &&
-    /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
-    Number.isFinite(Date.parse(value));
 
-function facts(rows) {
-    const list = el("dl", "analysis-facts daily-facts");
-    for (const [label, value] of rows) add(list, el("dt", "", label), el("dd", "", value));
-    return list;
-}
+const facts = (rows) => factList(rows, "analysis-facts daily-facts");
 
 function dailyStatusPanel(payload) {
-    const data = object(payload), panel = el("section", "card analysis-card daily-card"),
-        time = createTimeFormatter("Asia/Shanghai");
-    panel.id = "daily-status-panel";
-    panel.setAttribute("aria-label", "每日采集编排");
-    panel.setAttribute("aria-live", "polite");
-    add(panel, el("h2", "", "每日采集编排"));
+    const data = object(payload), panel = taskPanel("daily", "每日采集编排");
+    const time = createTimeFormatter("Asia/Shanghai");
     if (!["available", "not_run", "unavailable"].includes(data.state)) {
         panel.append(el("p", "analysis-note", "暂无每日任务信息，其他已保存数据仍可查看。"));
         return panel;
@@ -77,7 +63,7 @@ function dailyStatusPanel(payload) {
         rows.push(["计划时间", "每天 09:00 · 上海时间"]);
     else rows.push(["计划时间", "计划信息暂不可用"]);
     rows.push(["定时器安装", "未核验；计划时间不代表服务器已启用"]);
-    if (count(data.lookback_days, 31) && data.lookback_days > 0)
+    if (validCount(data.lookback_days, 31) && data.lookback_days > 0)
         rows.push(["配置的睡眠回查范围", `含任务当天的最近 ${data.lookback_days} 天`]);
     if (stamp(schedule.next_planned_at)) rows.push(["下次计划时间", time.dateTime(schedule.next_planned_at, true)]);
     if (data.state === "unavailable") {
@@ -98,8 +84,8 @@ function dailyStatusPanel(payload) {
         if (stamp(latest.retry_not_before)) rows.push(["允许重试时间", time.dateTime(latest.retry_not_before, true)]);
         const requests = object(latest.request_counts);
         for (const [key, label] of [["planned", "计划请求项"], ["completed", "已完成请求项"], ["failed", "失败请求项"], ["http", "HTTP 请求次数（含重试）"]])
-            if (count(requests[key])) rows.push([label, String(requests[key])]);
-        if (count(latest.attempt, 1000) && latest.attempt > 0)
+            if (validCount(requests[key], 1000000)) rows.push([label, String(requests[key])]);
+        if (validCount(latest.attempt, 1000) && latest.attempt > 0)
             rows.push(["当日尝试次数", String(latest.attempt)]);
         if (latest.error_code) rows.push(["运行提示", known(ERRORS, latest.error_code, "本轮未完成，请检查运行状态")]);
     }

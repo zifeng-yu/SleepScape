@@ -1,5 +1,12 @@
 /* Pure presentation helpers. Time conversion always has an explicit timezone. */
 import { metricLabel } from "./metrics.js";
+export const asObject = (value) =>
+    value && typeof value === "object" && !Array.isArray(value) ? value : {};
+export const knownLabel = (table, value, fallback = "未知") =>
+    typeof value === "string" && Object.hasOwn(table, value) ? table[value] : fallback;
+export const validCount = (value, max = Number.MAX_SAFE_INTEGER) =>
+    Number.isSafeInteger(value) && value >= 0 && value <= max;
+
 const number = (value) => typeof value === "number" && Number.isFinite(value);
 const text = (value, fallback = "—") =>
     value === null || value === undefined || value === ""
@@ -84,6 +91,10 @@ function validDate(value) {
         instant.toISOString().slice(0, 10) === value
     );
 }
+export const validTaskTime = (value) => typeof value === "string" && value.length <= 40 &&
+    /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+
 function shiftDate(value, days) {
     const d = new Date(`${value}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + days);

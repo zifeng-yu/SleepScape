@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
-test.beforeEach(async ({request}) => {
-    expect((await (await request.get("/api/v1/status")).json()).demo).toBe(true);
-});
+test.beforeEach(checkDemo);
 
 test("empty night supports entry, edit, retry, reload and backfill on mobile", async ({page, request}) => {
     await page.setViewportSize({width: 320, height: 780});

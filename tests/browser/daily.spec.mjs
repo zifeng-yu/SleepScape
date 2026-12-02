@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const STATUS_URL = "/sleep?view=status";
 const CARD = "#daily-status-panel";
@@ -31,14 +32,7 @@ function daily(status = "completed", sleep = "available") {
     };
 }
 
-test.beforeEach(async ({ request, page }) => {
-    const response = await request.get("/api/v1/status");
-    expect(response.ok()).toBeTruthy();
-    expect((await response.json()).demo).toBe(true);
-    page.on("pageerror", (error) => {
-        throw new Error(`Browser runtime error: ${error.message}`);
-    });
-});
+test.beforeEach(checkDemo);
 
 async function routeDaily(page, value) {
     await page.route("**/api/v1/status", async (route) => {

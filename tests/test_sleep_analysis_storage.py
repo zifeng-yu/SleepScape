@@ -3,7 +3,6 @@
 import copy
 import hashlib
 import json
-import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -12,7 +11,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import requests
 from test_sleep_features import example as read_report_example
 
 from sleepscape.config import Settings
@@ -31,17 +29,7 @@ FINISHED = "2001-01-02T02:02:00Z"
 DAY = "2001-01-02"
 
 
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for key in tuple(os.environ):
-        if key.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(key)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Report storage tests cannot call a network")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture

@@ -4,11 +4,15 @@ import copy
 import json
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from urllib.request import OpenerDirector
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import (
+    merged_sound_event,
+    sample_batch,
+    sample_profile,
+    seed_environment_index,
+)
 from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
@@ -21,27 +25,18 @@ from sleepscape.services.environment_dashboard import environment_timeline
 from sleepscape.services.environment_views import EnvironmentViewService
 from sleepscape.services.views import DashboardService
 from sleepscape.storage import environment
-from sleepscape.storage.environment_index import migrate_index, rebuild_index
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture
 def fixture(tmp_path, monkeypatch):
     settings = Settings(_env_file=None, data_dir=tmp_path / "data", demo=True)
-    payload = json.loads((FIXTURES / "environment-batch.json").read_text())
+    payload = sample_batch()
     profile = sample_profile()
     monkeypatch.setattr(environment, "_now", lambda: "2026-01-02T01:00:00Z")
     monkeypatch.setattr(OpenerDirector, "open", lambda *_args, **_kwargs: pytest.fail("no network"))
-    environment.register_local(
-        settings.data_dir, payload["device_id"], "synthetic-profile", profile
-    )
-    environment.ingest(
-        settings.data_dir, payload["device_id"], EnvironmentBatch.model_validate(payload)
-    )
-    migrate_index(settings.data_dir)
-    rebuild_index(settings.data_dir)
+    seed_environment_index(settings.data_dir, payload, profile)
     return settings, payload, profile
 
 
@@ -139,23 +134,7 @@ def test_profile_and_boot_changes_stay_separate_and_identities_never_leak(fixtur
 
 def test_event_is_a_bounded_noncontinuous_envelope(fixture):
     payload = copy.deepcopy(fixture[1])
-    payload["records"] = [
-        {
-            "record_type": "event",
-            "seq": 0,
-            "measurement_profile_id": "synthetic-profile",
-            "mono_start_ms": 0,
-            "mono_end_ms": 60000,
-            "quality": ["merged"],
-            "event_kind": "relative_sound",
-            "active_duration_ms": 2000,
-            "max_1s_rms_dbfs": -30.0,
-            "baseline_dbfs": None,
-            "threshold_profile_id": "relative-sound-60s-10db-6db",
-            "merged": True,
-            "incomplete": False,
-        }
-    ]
+    payload["records"] = [merged_sound_event()]
     ingest(fixture, payload)
     event = timeline(fixture)["events"][0]
     assert event["type"] == "environment_sound"

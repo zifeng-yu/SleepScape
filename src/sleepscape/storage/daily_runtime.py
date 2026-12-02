@@ -7,11 +7,17 @@ import re
 import sqlite3
 import stat
 from contextlib import closing, contextmanager
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
-from uuid import uuid4
 
 from sleepscape.domain.daily import ERROR_CODES, PHASES, STATUSES, ZONE
+from sleepscape.storage.ledger import (
+    ledger_time,
+    lock_busy,
+    private_directory,
+    read_ledger,
+    write_ledger,
+)
 
 STATE_FILE = "daily-runtime.json"
 COOLDOWN_FILE = "collection-cooldown.json"
@@ -42,38 +48,6 @@ class DailyRuntimeError(Exception):
         super().__init__(code)
 
 
-def _time(value):
-    if not isinstance(value, str) or len(value) > 40:
-        raise ValueError
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise ValueError
-    return parsed.astimezone(UTC)
-
-
-def _directory(path, *, create=False):
-    absolute = Path(path).absolute()
-    if any(p.is_symlink() for p in (absolute, *absolute.parents)):
-        raise ValueError
-    if not absolute.exists():
-        if not create:
-            return False
-        absolute.mkdir(parents=True, mode=0o700)
-    mode = absolute.stat().st_mode
-    if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) & 0o077:
-        raise ValueError
-    return True
-
-
-def _pairs(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError
-        obj[key] = value
-    return obj
-
-
 def _validate(state):
     if (
         not isinstance(state, dict)
@@ -89,7 +63,7 @@ def _validate(state):
         if not isinstance(row, dict) or set(row) != _FIELDS:
             raise ValueError
         day = date.fromisoformat(row["day"])
-        start = _time(row["started_at"])
+        start = ledger_time(row["started_at"])
         if previous and day <= previous:
             raise ValueError
         previous = day
@@ -109,7 +83,7 @@ def _validate(state):
         if row["status"] == "running":
             if row["finished_at"] is not None:
                 raise ValueError
-        elif _time(row["finished_at"]) < start:
+        elif ledger_time(row["finished_at"]) < start:
             raise ValueError
         if set(row["window"]) != {"start_date", "end_date"}:
             raise ValueError
@@ -129,25 +103,14 @@ def _validate(state):
             if row[key] is not None and row[key] not in ERROR_CODES:
                 raise ValueError
         if row["retry_not_before"] is not None:
-            _time(row["retry_not_before"])
+            ledger_time(row["retry_not_before"])
     return state
 
 
 def _read(data_dir, name):
-    if not _directory(data_dir):
-        return None
-    try:
-        fd = os.open(data_dir / name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return None
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ValueError
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise ValueError
-    return json.loads(raw, object_pairs_hook=_pairs)
+    if private_directory(data_dir):
+        return read_ledger(data_dir / name, MAX_BYTES)
+    return None
 
 
 def read_state(data_dir):
@@ -160,28 +123,8 @@ def read_state(data_dir):
 
 
 def _write(data_dir, name, state):
-    _directory(data_dir, create=True)
-    path = data_dir / name
-    if path.is_symlink():
-        raise ValueError
-    encoded = json.dumps(state, separators=(",", ":"), allow_nan=False).encode()
-    if len(encoded) > MAX_BYTES:
-        raise ValueError
-    temporary = data_dir / f".{name}-{uuid4().hex}.tmp"
-    try:
-        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        fd = os.open(data_dir, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    finally:
-        temporary.unlink(missing_ok=True)
+    private_directory(data_dir, create=True)
+    write_ledger(data_dir / name, state, MAX_BYTES)
 
 
 def write_state(data_dir, state):
@@ -199,7 +142,7 @@ def cooldown(data_dir):
             return None
         if not isinstance(value, dict) or set(value) != {"retry_not_before"}:
             raise ValueError
-        return _time(value["retry_not_before"])
+        return ledger_time(value["retry_not_before"])
     except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
         raise DailyRuntimeError() from None
 
@@ -207,7 +150,7 @@ def cooldown(data_dir):
 def defer_until(data_dir, until):
     """Persist before another request, including manual collection and interrupted runs."""
     try:
-        until = _time(until)
+        until = ledger_time(until)
         previous = cooldown(data_dir)
         _write(
             Path(data_dir),
@@ -222,7 +165,7 @@ def defer_until(data_dir, until):
 def collection_mutex(data_dir):
     fd = None
     try:
-        _directory(data_dir, create=True)
+        private_directory(data_dir, create=True)
         fd = os.open(Path(data_dir) / LOCK_FILE, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
@@ -246,24 +189,8 @@ def collection_mutex(data_dir):
 
 
 def collection_busy(data_dir):
-    """Read-only lock probe; never creates a lock file."""
     try:
-        if not _directory(data_dir):
-            return False
-        try:
-            fd = os.open(Path(data_dir) / LOCK_FILE, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            return False
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
-            return False
-        finally:
-            os.close(fd)
+        return lock_busy(Path(data_dir) / LOCK_FILE)
     except (OSError, ValueError):
         raise DailyRuntimeError() from None
 

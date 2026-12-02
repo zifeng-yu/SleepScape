@@ -1,7 +1,6 @@
 """Maintenance commands are explicit; status and plans never mutate runtime state."""
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -15,12 +14,7 @@ from sleepscape.services import maintenance
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+pytestmark = pytest.mark.usefixtures("isolated_workspace")
 
 
 @pytest.mark.parametrize("args", [["maintenance-status"], ["maintenance-run", "--plan-only"]])

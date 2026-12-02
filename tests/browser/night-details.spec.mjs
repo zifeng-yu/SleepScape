@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const NIGHT = "2026-11-09";
 const URL = `/sleep?view=night&date=${NIGHT}`;
 
-test.beforeEach(async ({ request, page }) => {
-    expect((await (await request.get("/api/v1/status")).json()).demo).toBe(true);
-    page.on("pageerror", (error) => { throw error; });
-});
+test.beforeEach(checkDemo);
 
 async function open(page, url = URL) {
     await page.goto(url);

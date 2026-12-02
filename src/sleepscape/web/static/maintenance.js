@@ -1,6 +1,6 @@
 /* Read-only maintenance metadata; never display paths, upstream text or backup contents. */
-import { add, el } from "./dom.js";
-import { createTimeFormatter } from "./format.js";
+import { add, el, factList, taskPanel } from "./dom.js";
+import { createTimeFormatter, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
 
 const RUN_STATES = {
     running: "正在维护",
@@ -59,26 +59,16 @@ const ERRORS = {
     offsite_verification_failed: "目标副本核验未通过，本地备份保留",
     offsite_configuration_invalid: "备份目标配置需要检查",
 };
-const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const known = (table, value, fallback) => typeof value === "string" && Object.hasOwn(table, value) ? table[value] : fallback;
-const count = (value, limit = 1000000) => Number.isSafeInteger(value) && value >= 0 && value <= limit;
-const stamp = (value) => typeof value === "string" && value.length <= 40 &&
-    /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
-    Number.isFinite(Date.parse(value));
 
 function bytes(value) {
-    if (!count(value, Number.MAX_SAFE_INTEGER)) return null;
+    if (!validCount(value)) return null;
     if (value >= 1073741824) return `${(value / 1073741824).toFixed(2)} GiB`;
     if (value >= 1048576) return `${(value / 1048576).toFixed(1)} MiB`;
     if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
     return `${value} B`;
 }
 
-function facts(rows) {
-    const list = el("dl", "analysis-facts maintenance-facts");
-    for (const [label, value] of rows) add(list, el("dt", "", label), el("dd", "", value));
-    return list;
-}
+const facts = (rows) => factList(rows, "analysis-facts maintenance-facts");
 
 function offsiteLabel(value) {
     if (value.status === "offsite_not_configured" || value.mode === "none") return "尚未配置";
@@ -93,12 +83,8 @@ function offsiteLabel(value) {
 }
 
 function maintenanceStatusPanel(payload) {
-    const data = object(payload), panel = el("section", "card analysis-card maintenance-card"),
-        time = createTimeFormatter("Asia/Shanghai");
-    panel.id = "maintenance-status-panel";
-    panel.setAttribute("aria-label", "自动维护与备份");
-    panel.setAttribute("aria-live", "polite");
-    add(panel, el("h2", "", "自动维护与备份"));
+    const data = object(payload), panel = taskPanel("maintenance", "自动维护与备份");
+    const time = createTimeFormatter("Asia/Shanghai");
     if (!["available", "not_run", "unavailable"].includes(data.state)) {
         panel.append(el("p", "analysis-note", "暂无维护信息，其他已保存数据仍可查看。"));
         return panel;
@@ -120,10 +106,10 @@ function maintenanceStatusPanel(payload) {
     panel.append(facts(rows));
     const backup = object(data.backups), backupRows = [];
     if (data.state !== "unavailable") {
-        if (count(backup.verified_count)) backupRows.push(["受控已核验副本", `${backup.verified_count} 份`]);
+        if (validCount(backup.verified_count, 1000000)) backupRows.push(["受控已核验副本", `${backup.verified_count} 份`]);
         if (bytes(backup.total_bytes) !== null) backupRows.push(["受控副本总量", bytes(backup.total_bytes)]);
         if (stamp(backup.latest_verified_at)) backupRows.push(["最近备份核验", time.dateTime(backup.latest_verified_at, true)]);
-        if (count(backup.legacy_count) && backup.legacy_count > 0)
+        if (validCount(backup.legacy_count, 1000000) && backup.legacy_count > 0)
             backupRows.push(["保留的手动备份", `${backup.legacy_count} 份，不参与自动清理`]);
         if (backup.retention_over_budget === true)
             backupRows.push(["保留预算", "超出预算；最新有效副本仍受保护"]);
@@ -149,7 +135,7 @@ function maintenanceStatusPanel(payload) {
     else if (disk.state === "critical") panel.append(el("p", "analysis-note", "环境上传暂不确认入库，设备保留待传数据；Garmin 暂停新写入，已有数据仍可读取。"));
     const offsite = object(data.offsite), offsiteRows = [["目标副本", offsiteLabel(offsite)]];
     if (stamp(offsite.last_success_at)) offsiteRows.push(["最近目标核验", time.dateTime(offsite.last_success_at, true)]);
-    if (count(offsite.retained_count)) offsiteRows.push(["目标受控副本", `${offsite.retained_count} 份`]);
+    if (validCount(offsite.retained_count, 1000000)) offsiteRows.push(["目标受控副本", `${offsite.retained_count} 份`]);
     if (bytes(offsite.retained_bytes) !== null) offsiteRows.push(["目标受控副本总量", bytes(offsite.retained_bytes)]);
     if (offsite.over_budget === true) offsiteRows.push(["目标保留预算", "超出预算；最新有效副本仍受保护"]);
     if (offsite.error_code) offsiteRows.push(["导出提示", known(ERRORS, offsite.error_code, "目标核验未完成，请检查备份配置")]);

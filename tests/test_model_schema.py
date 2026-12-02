@@ -42,6 +42,16 @@ def settings(tmp_path):
     return base_models.settings.__wrapped__(tmp_path)
 
 
+def answer_with_content(content):
+    return answer(choices=[{"finish_reason": "stop", "message": {"content": content}}])
+
+
+def client_for_mode(settings, mode):
+    return adapter.OpenAICompatibleClient(
+        replace(load_model_settings(settings), response_mode=mode)
+    )
+
+
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -94,9 +104,7 @@ def test_provider_allowed_duplicate_or_missing_contains_is_rejected_locally(
     )
     calls, _ = transport(monkeypatch, payload)
     with pytest.raises(ModelError, match=code):
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request(output_schema=SCHEMA))
+        client_for_mode(settings, mode).complete(request(output_schema=SCHEMA))
     assert len(calls) == 1
 
 
@@ -339,12 +347,10 @@ def test_canonical_report_type_diagnostics_are_fixed_and_private(
     assert tuple(direct.value.absolute_path) == path
     calls, _ = transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": json.dumps(value)}}]),
+        answer_with_content(json.dumps(value)),
     )
     with pytest.raises(ModelError) as caught:
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(
+        client_for_mode(settings, mode).complete(
             request(output_schema=contract_schema("output"), schema_name="sleepscape_sleep_report")
         )
     assert len(calls) == 1
@@ -441,20 +447,16 @@ def test_explicit_json_object_sends_only_mode_and_preserves_complete_local_schem
 def test_each_explicit_mode_rejects_missing_required_fields(settings, monkeypatch, mode):
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": '{"ok":true}'}}]),
+        answer_with_content('{"ok":true}'),
     )
     with pytest.raises(ModelError, match="^output_schema_required$"):
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request())
+        client_for_mode(settings, mode).complete(request())
 
 
 @pytest.mark.parametrize("mode", ["json_schema", "json_object"])
 def test_each_explicit_mode_rejects_invalid_local_schema_before_network(settings, mode):
     with pytest.raises(ModelError, match="^invalid_model_request$"):
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request(output_schema={"type": "string"}))
+        client_for_mode(settings, mode).complete(request(output_schema={"type": "string"}))
 
 
 def test_json_object_requires_json_hint_in_system_or_user_before_network(settings):
@@ -526,9 +528,7 @@ def test_provider_failure_never_switches_response_mode(settings, monkeypatch, mo
     )
     calls, _ = transport(monkeypatch, error=error)
     with pytest.raises(ModelError, match="^capability_unavailable$"):
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request())
+        client_for_mode(settings, mode).complete(request())
     assert len(calls) == 1
     assert json.loads(calls[0][0].data)["response_format"]["type"] == mode
 
@@ -544,11 +544,9 @@ def test_single_transport_envelope_normalizes_only_a_valid_object(
     )
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": content}}]),
+        answer_with_content(content),
     )
-    result = adapter.OpenAICompatibleClient(
-        replace(load_model_settings(settings), response_mode=mode)
-    ).complete(request())
+    result = client_for_mode(settings, mode).complete(request())
     assert json.loads(result.text) == expected
     assert result.transport_normalization == normalization
     assert result.usage == {"prompt_tokens": 5, "completion_tokens": 8, "total_tokens": 13}
@@ -570,12 +568,10 @@ def test_normalized_envelope_still_obeys_complete_original_schema(
     content = json.dumps(inner if normalization == "json_string_envelope" else [json.loads(inner)])
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": content}}]),
+        answer_with_content(content),
     )
     with pytest.raises(ModelError) as caught:
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request())
+        client_for_mode(settings, mode).complete(request())
     assert caught.value.code == code
 
 
@@ -600,12 +596,10 @@ def test_non_object_invalid_or_double_envelopes_are_not_repaired(
 ):
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": json.dumps(inner)}}]),
+        answer_with_content(json.dumps(inner)),
     )
     with pytest.raises(ModelError) as caught:
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request(schema_name="sleepscape_sleep_report"))
+        client_for_mode(settings, mode).complete(request(schema_name="sleepscape_sleep_report"))
     assert caught.value.code == "output_type_report_string"
 
 
@@ -620,12 +614,10 @@ def test_inner_envelope_private_literals_are_rechecked_after_decode(
     inner = inner.replace(private, f"\\u{ord(private[0]):04x}" + private[1:])
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": json.dumps(inner)}}]),
+        answer_with_content(json.dumps(inner)),
     )
     with pytest.raises(ModelError) as caught:
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request())
+        client_for_mode(settings, mode).complete(request())
     assert caught.value.code == "invalid_response"
     assert private not in str(caught.value) + json.dumps(error_metadata(caught.value))
 
@@ -661,12 +653,10 @@ def test_array_normalization_never_selects_merges_or_recursively_decodes(
 ):
     transport(
         monkeypatch,
-        answer(choices=[{"finish_reason": "stop", "message": {"content": json.dumps(value)}}]),
+        answer_with_content(json.dumps(value)),
     )
     with pytest.raises(ModelError) as caught:
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request(schema_name="sleepscape_sleep_report"))
+        client_for_mode(settings, mode).complete(request(schema_name="sleepscape_sleep_report"))
     assert caught.value.code == code
 
 
@@ -675,13 +665,9 @@ def test_array_normalization_never_selects_merges_or_recursively_decodes(
     "text", ['[{"ok":true,"ok":false,"note":"synthetic"}]', '[{"ok":true,"note":NaN}]']
 )
 def test_array_normalization_never_bypasses_strict_json(settings, monkeypatch, mode, text):
-    transport(
-        monkeypatch, answer(choices=[{"finish_reason": "stop", "message": {"content": text}}])
-    )
+    transport(monkeypatch, answer_with_content(text))
     with pytest.raises(ModelError, match="^invalid_json$"):
-        adapter.OpenAICompatibleClient(
-            replace(load_model_settings(settings), response_mode=mode)
-        ).complete(request())
+        client_for_mode(settings, mode).complete(request())
 
 
 @pytest.mark.parametrize("mode", ["json_schema", "json_object"])
@@ -694,12 +680,8 @@ def test_both_single_envelopes_preserve_canonical_report_and_business_validation
     content = json.dumps(
         json.dumps(expected) if normalization == "json_string_envelope" else [expected]
     )
-    transport(
-        monkeypatch, answer(choices=[{"finish_reason": "stop", "message": {"content": content}}])
-    )
-    result = adapter.OpenAICompatibleClient(
-        replace(load_model_settings(settings), response_mode=mode)
-    ).complete(
+    transport(monkeypatch, answer_with_content(content))
+    result = client_for_mode(settings, mode).complete(
         request(output_schema=contract_schema("output"), schema_name="sleepscape_sleep_report")
     )
     output = json.loads(result.text)

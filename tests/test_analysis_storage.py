@@ -3,7 +3,6 @@
 import copy
 import hashlib
 import json
-import os
 import sqlite3
 import stat
 from contextlib import closing
@@ -11,25 +10,14 @@ from datetime import date
 from uuid import uuid4
 
 import pytest
-import requests
 
 from sleepscape.storage import analysis
 from sleepscape.storage.analysis import AnalysisStorageError
 from sleepscape.storage.repository import Repository
+from sleepscape.storage.schema import BASE_TABLES
 from sleepscape.storage.usage import CapacityError
 
-
-@pytest.fixture(autouse=True)
-def isolation(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for key in tuple(os.environ):
-        if key.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(key)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Readiness storage tests must not access a network")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture
@@ -406,12 +394,12 @@ def test_migration_is_idempotent_private_and_preserves_existing_facts(data_dir):
     with Repository(data_dir) as repository:
         run_id = repository.start_run({"synthetic": True})
         repository.finish_run(run_id, "completed", {"status": "completed"})
-    before = {table: rows(data_dir, table) for table in analysis._BASE_TABLES}
+    before = {table: rows(data_dir, table) for table in BASE_TABLES}
     assert analysis.migrate_analysis(data_dir) == {"status": "initialized", "schema_version": 1}
     schema = rows(data_dir, "analysis_schema")
     assert analysis.migrate_analysis(data_dir)["status"] == "already_initialized"
     assert rows(data_dir, "analysis_schema") == schema
-    assert {table: rows(data_dir, table) for table in analysis._BASE_TABLES} == before
+    assert {table: rows(data_dir, table) for table in BASE_TABLES} == before
     assert stat.S_IMODE((data_dir / "sleepscape.sqlite3").stat().st_mode) == 0o600
 
 

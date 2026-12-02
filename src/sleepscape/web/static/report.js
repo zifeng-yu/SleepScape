@@ -1,6 +1,7 @@
 import { appendInterpretation, validInterpretation } from "./interpretation.js";
 /* Validated model prose is always text. Evidence values come from the saved snapshot. */
-import { add, el } from "./dom.js";
+import { add, el, factList as facts } from "./dom.js";
+import { asObject as object, knownLabel as label, validCount as knownCount } from "./format.js";
 import { FEELING_LABELS } from "./morning-feeling.js";
 
 const CATEGORY = { sleep: "本晚睡眠", body_signals: "身体信号", previous_day: "前日背景", environment: "环境观察" };
@@ -42,18 +43,15 @@ const LIMITATIONS = {
     composite_metrics_not_independent: "综合评分可能使用同夜睡眠或心率等数据，不能当作独立影响原因。",
     single_night_not_causal: "单晚观测不能确定最大影响因素，也不能证明因果关系。",
 };
-const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const text = (value, max = 1000) => typeof value === "string" && value.length > 0 && value.length <= max;
 const instant = (value) => typeof value === "string" && /^20\d\d-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
 const finite = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
 const number = (value) => finite(value) ? value !== 0 && Math.abs(value) < 0.01 ? value > 0 ? "<0.01" : ">-0.01" : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value) : "未知";
 const stamp = (value, time) => instant(value) ? time.dateTime(value, true) : "未知";
 const evidenceId = (value) => typeof value === "string" && /^[FTE]\d{3}$/.test(value);
-const label = (map, key, fallback = "未知") => typeof key === "string" && Object.hasOwn(map, key) ? map[key] : fallback;
 const array = (value, max) => Array.isArray(value) && value.length <= max;
 const idList = (value, ids) => array(value, 12) && value.length > 0 && new Set(value).size === value.length && value.every((id) => ids.has(id));
 const range = (row) => instant(row.start_at) && instant(row.end_at) && Date.parse(row.start_at) < Date.parse(row.end_at);
-const knownCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
 function validReport(value, day) {
     const report = object(value), content = object(report.content), evidence = object(report.evidence);
@@ -102,12 +100,6 @@ function metricName(row) {
     const base = row.metric.replace(/^(?:baseline|comparison)\./, "").replace(/(?:_baseline|_delta|_change_pct|_percent_change)$/, "");
     if (Object.hasOwn(METRICS, base)) return `${PERIODS[row.period]} · ${METRICS[base]}`;
     return "其他已核验指标";
-}
-
-function facts(rows) {
-    const result = el("dl", "analysis-facts");
-    for (const [name, value] of rows) add(result, el("dt", "", name), el("dd", "", value));
-    return result;
 }
 
 function evidenceCard(row, kind, time, day) {

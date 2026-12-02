@@ -3,7 +3,6 @@
 import hashlib
 import io
 import json
-import os
 import shlex
 import stat
 import subprocess
@@ -21,12 +20,8 @@ from sleepscape.domain.retention import select_offsite
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-    root = tmp_path.resolve()
+def settings(isolated_workspace):
+    root = isolated_workspace.resolve()
     destination = root / "destination"
     destination.mkdir(mode=0o700)
     return Settings(

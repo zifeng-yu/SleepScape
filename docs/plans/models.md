@@ -35,17 +35,19 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 ## 接口与调用边界
 
-接口为`load_model_settings(Settings) → ModelSettings`、`create_client(ModelSettings).complete(ModelRequest) → ModelResult`；业务运行通过`call_model`进入受监督子进程。请求含消息、输出Schema、Schema名称及可选输出token上限；结果只含已校验文本、已核对模型名、finish_reason、白名单usage与固定传输规范化标记。耗时由运行层记录，不保留上游请求ID。错误只含稳定`code`、可选HTTP状态、可选`retry_after`及是否可重试，不含上游正文。输出Schema失败仅按可信校验关键词映射固定码：unique_items、contains、required、const、type、enum、additional_properties、min_items、max_items、min_length、max_length、pattern、format均使用output_schema_前缀；allOf/anyOf/oneOf/if/then统一为output_schema_condition。未知关键词仍拒绝并使用output_schema_other，非标准校验异常保留output_schema_mismatch。睡眠报告类型错误另映射固定output_type_*位置类别；根值可区分string/array/null/scalar，数组另有empty/multiple/single_nonobject固定类别；不返回实际路径、下标、字段内容或响应。不会保存ValidationError正文、instance、路径或校验值，公共错误中也不含失败响应。历史失败审计保留当时的 output_business_mismatch。401、403、404、429和指定5xx有固定分类；HTTP 400出现固定结构化输出/参数能力标记时归为`capability_unavailable`。
+服务通过 `load_model_settings`、`create_client` 和受监督的 `call_model` 发起请求。请求包含消息、Schema、名称及可选输出 token 上限。返回值包含已验证的文本、模型名、结束原因、白名单 usage 和传输规范化标记。运行层记录耗时。
+
+错误公开稳定代码、可选 HTTP 状态和 Retry-After。Schema 错误按校验关键词或报告位置归入固定类别，保留历史业务错误码。HTTP 401、403、404、429 及指定 5xx 分别分类，已识别的 HTTP 400 结构化输出能力错误映射为 `capability_unavailable`。具体代码见[模型协议](../../src/sleepscape/models/base.py)。
 
 模型名按 `configs/models.toml` 中的显式映射核对，未知别名返回 `model_mismatch`。此前更换模型的运行记录见[验收报告](../verification.md)。
 
 使用Chat Completions、非流式；response_mode决定明确的请求协议，不因某次失败自动切换。当前项目配置选择json_object，请求response_format={"type":"json_object"}，它只约束JSON语法，不保证字段类型或业务正确。 发出前要求system/user至少一条含不区分大小写的JSON字样，模型返回Schema说明已满足；缺少时本地拒绝请求。配置为json_schema时，才发送response_format.type=json_schema、strict=true及兼容投影；不支持时返回capability_unavailable。两种模式使用相同模型、私有URL/Key和完整本地发布校验。阿里云严格模式不支持部分Schema关键字，而JSON Object本身不承诺Schema一致性。[官方结构化输出说明](https://help.aliyun.com/zh/model-studio/qwen-structured-output)
 
-客户端要求Schema根节点为object、根属性全部required且禁止额外属性；允许本地`$defs`指针，拒绝远程引用与重设解析基址。请求前校验Schema，响应后使用本地Draft 2020-12再次验证；JSON重复键、非有限数值、截断和非正常结束均失败。P4通过resources.contract_schema提取唯一包内合同的model_output 对象及可达$defs，并在两种响应模式下附在system消息中。模型完成目标夜判断、分来源解读、可能原因和可选跨夜对照。逐夜服务将日期、输入摘要和质量元数据与回答一同保存。仅json_schema模式还将其派生为response_format兼容投影；json_object不在该参数中发送Schema。所有表示均来自同一资源，不维护复制稿，不依赖网关的结构保证。发送前及收到后校验model_output，落库和恢复时核对载荷及其输入身份。P1合成Schema不代替完整报告的真实验收，结果见核验报告。
+请求先校验本地 Schema。根对象要求所有属性必填、禁止额外属性，仅允许本地 `$defs` 引用，拒绝重设解析基址。两类报告从同一包内合同提取 `model_output` 与可达定义，随 system 消息发送。逐夜解读目标夜，七日归纳整个窗口的规律、变化和例外。逐夜服务保存回答、日期、输入摘要和质量元数据。响应须正常结束并通过本地 Draft 2020-12 校验。[报告合同](../data-contract.md#输入指纹与输出校验)
 
 响应内容先严格解析一次。原本为对象时直接校验；仅允许两类互斥的单层处理：根字符串再严格解析一次且结果必须为对象；或根数组长度恰为一、唯一元素本身为对象时取出该对象。解包后按原始 Schema 验证回答，传输层继续拦截凭据回显。解析拒绝重复键和非有限数值；不剥Markdown、不猜补字段，不接受空/多元素/嵌套数组、字符串包数组、数组包字符串或多层字符串，不组合或递归处理。
 
-仅发生上述处理且最终成功发布时，报告model_metadata可保存transport_normalization=json_string_envelope或single_object_array，分别标识字符串包装和单对象数组；未处理为none，持久元数据可省略该键，既有合法记录仍兼容。它记录实际采取的确定性处理，不保存原包装或失败响应。兼容代码存在不证明真实返回符合任一种包装，更不证明报告已通过；真实结果单独见核验报告。资格、引用、内容、唯一发布及正常调用预算均不变。
+发布元数据可用 `transport_normalization` 记录上述两种解包方式。未解包使用 `none`，既有记录可缺省该键。原包装及失败回答不进入这份元数据。
 
 在显式json_schema模式下，aliyun-compatible-1仅在HTTP请求的response_format.json_schema.schema中移除uniqueItems、contains、minContains、maxContains、additionalItems、multipleOf、patternProperties、propertyNames。转换按Schema位置递归；properties/$defs等映射中的业务字段名保留，const/default/enum/examples内的实例值不改动，不删除名称恰与关键字相同的业务字段。native原样深拷贝；移除后若产生悬空$ref，外呼前拒绝为capability_unavailable，不发出失效引用。
 

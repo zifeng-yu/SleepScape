@@ -3,13 +3,12 @@
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 from sleepscape.config import Settings
 from sleepscape.domain.analysis_readiness import evaluate_readiness
 from sleepscape.domain.daily import instant, schedule, window
-from sleepscape.services.backup import check_restore, create_backup
+from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.services.environment_views import EnvironmentViewService
 from sleepscape.services.views import DashboardService
 from sleepscape.storage.analysis import (
@@ -142,8 +141,7 @@ def prepare_readiness(settings: Settings) -> dict:
         present = analysis_available(reader.connection)
     if present:
         return {"status": "already_initialized", "backup_verified": False, "schema_version": 1}
-    saved = create_backup(settings)
-    check_restore(settings, Path(saved["backup_path"]))
+    backup_and_check_restore(settings)
     result = migrate_analysis(settings.data_dir)
     return {**result, "backup_verified": True}
 

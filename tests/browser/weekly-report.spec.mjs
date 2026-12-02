@@ -1,13 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { checkDemo } from "./demo.mjs";
 
 const END = "2026-11-09";
 const START = "2026-11-03";
 const url = `/sleep?view=history&date=${END}`;
 const window = { start_date: START, end_date: END, visible_n: 7 };
 
-test.beforeEach(async ({ request }) => {
-    expect((await (await request.get("/api/v1/status")).json()).demo).toBe(true);
-});
+test.beforeEach(checkDemo);
 
 test("blocked dates are listed without changing history statistics or starting generation", async ({ page }) => {
     const methods = [];

@@ -1,18 +1,17 @@
 """Explicit migration backup ordering and read-only real-record verification boundaries."""
 
 import json
-import os
 import sqlite3
 import stat
 from pathlib import Path
 
 import pytest
-import requests
 from environment_samples import sample_profile
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
+from sleepscape.services import backup
 from sleepscape.services import environment_index as service
 from sleepscape.services.backup import BackupError
 from sleepscape.storage import environment as storage
@@ -23,17 +22,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 PRIVATE_MARKER = "SYNTHETIC_PRIVATE_VALUE_MUST_NOT_APPEAR"
 
 
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Index verification must remain offline")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture
@@ -79,14 +68,19 @@ def has_index(settings):
 
 def test_first_migration_and_force_rebuild_require_verified_backup(settings, monkeypatch):
     calls = []
-    for name in ("create_backup", "check_restore", "migrate_index", "rebuild_index"):
-        original = getattr(service, name)
+    for module, name in (
+        (backup, "create_backup"),
+        (backup, "check_restore"),
+        (service, "migrate_index"),
+        (service, "rebuild_index"),
+    ):
+        original = getattr(module, name)
 
         def wrapper(*args, _name=name, _original=original, **kwargs):
             calls.append(_name)
             return _original(*args, **kwargs)
 
-        monkeypatch.setattr(service, name, wrapper)
+        monkeypatch.setattr(module, name, wrapper)
     before = snapshot(settings)
     result = service.prepare_environment_index(settings)
     assert result["backup_verified"] is True
@@ -109,7 +103,7 @@ def test_failed_backup_or_restore_prevents_migration(settings, monkeypatch, fail
     def fail(*args, **kwargs):
         raise BackupError(PRIVATE_MARKER)
 
-    monkeypatch.setattr(service, failure, fail)
+    monkeypatch.setattr(backup, failure, fail)
     with pytest.raises(EnvironmentError) as caught:
         service.prepare_environment_index(settings)
     assert str(caught.value) == "environment_index_prepare_failed"

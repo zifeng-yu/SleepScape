@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import sqlite3
 import stat
 import sys
@@ -23,11 +22,7 @@ PRIVATE_VALUE = "SYNTHETIC_PRIVATE_MEASUREMENT"
 
 
 @pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+def isolated_environment(monkeypatch, isolated_workspace):
 
     def fail(*args, **kwargs):
         pytest.fail("Backup tests must never make network requests")

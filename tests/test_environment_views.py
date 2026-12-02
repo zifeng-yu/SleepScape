@@ -3,35 +3,31 @@
 import copy
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from environment_samples import sample_profile
+from environment_samples import (
+    merged_sound_event,
+    sample_batch,
+    sample_profile,
+    seed_environment_index,
+)
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.services.environment_views import EnvironmentViewService
 from sleepscape.storage import environment
-from sleepscape.storage.environment_index import migrate_index, rebuild_index
+from sleepscape.storage.environment_index import rebuild_index
 
-FIXTURES = Path(__file__).parent / "fixtures"
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture
 def view(tmp_path, monkeypatch):
     profile = sample_profile()
-    payload = json.loads((FIXTURES / "environment-batch.json").read_bytes())
+    payload = sample_batch()
     settings = Settings(_env_file=None, data_dir=tmp_path / "synthetic", demo=True)
     monkeypatch.setattr(environment, "_now", lambda: "2026-01-01T00:01:01Z")
-    environment.register_local(
-        settings.data_dir, payload["device_id"], "synthetic-profile", profile
-    )
-    environment.ingest(
-        settings.data_dir, payload["device_id"], EnvironmentBatch.model_validate(payload)
-    )
-    migrate_index(settings.data_dir)
-    rebuild_index(settings.data_dir)
+    seed_environment_index(settings.data_dir, payload, profile)
     return EnvironmentViewService(settings), payload, profile
 
 
@@ -153,23 +149,7 @@ def test_unknown_time_is_global_count_not_an_event_on_the_requested_night(view):
 def test_event_envelope_does_not_imply_continuous_sound(view):
     service, payload, _ = view
     event = copy.deepcopy(payload)
-    event["records"] = [
-        {
-            "record_type": "event",
-            "seq": 0,
-            "measurement_profile_id": "synthetic-profile",
-            "mono_start_ms": 0,
-            "mono_end_ms": 60000,
-            "quality": ["merged"],
-            "event_kind": "relative_sound",
-            "active_duration_ms": 2000,
-            "max_1s_rms_dbfs": -30.0,
-            "baseline_dbfs": None,
-            "threshold_profile_id": "relative-sound-60s-10db-6db",
-            "merged": True,
-            "incomplete": False,
-        }
-    ]
+    event["records"] = [merged_sound_event()]
     add(service, event)
     result = service.timeline(START, START + timedelta(minutes=1))
     item = next(row for row in result["records"] if row["record_type"] == "event")

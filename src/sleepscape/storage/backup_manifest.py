@@ -1,14 +1,14 @@
 """Private maintenance inventory and mutex. Reads never repair files or create directories."""
 
 import fcntl
-import json
 import os
 import re
 import stat
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from uuid import uuid4
+
+from sleepscape.storage.ledger import lock_busy, private_directory, read_ledger, write_ledger
 
 STATE_FILE = "maintenance-state.json"
 LOCK_FILE = ".maintenance.lock"
@@ -71,80 +71,26 @@ def safe_code(value):
 
 
 def directory(path, *, create=False):
-    path = Path(path).absolute()
-    if any(parent.is_symlink() for parent in (path, *path.parents)):
-        raise MaintenanceError("maintenance_state_unavailable")
-    if not path.exists():
-        if not create:
-            return False
-        path.mkdir(mode=0o700, parents=True)
-    mode = path.stat().st_mode
-    if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) & 0o077:
-        raise MaintenanceError("maintenance_state_unavailable")
-    return True
-
-
-def _pairs(items):
-    result = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError
-        result[key] = value
-    return result
+    try:
+        return private_directory(path, create=create)
+    except ValueError:
+        raise MaintenanceError("maintenance_state_unavailable") from None
 
 
 def read_json(path, limit=MAX_BYTES):
-    """Read a bounded private regular file; missing is the only None outcome."""
-    fd = None
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ValueError
-        with os.fdopen(fd, "rb") as stream:
-            fd = None
-            raw = stream.read(limit + 1)
-        if len(raw) > limit:
-            raise ValueError
-        return json.loads(raw, object_pairs_hook=_pairs)
-    except FileNotFoundError:
-        return None
+        return read_ledger(path, limit)
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):
         raise MaintenanceError("maintenance_state_unavailable") from None
-    finally:
-        if fd is not None:
-            os.close(fd)
 
 
 def write_json(path, value):
     path = Path(path)
-    temporary = path.parent / f".{path.name}-{uuid4().hex}.tmp"
     try:
         directory(path.parent, create=True)
-        if path.is_symlink():
-            raise ValueError
-        encoded = json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
-        if len(encoded) > MAX_BYTES:
-            raise ValueError
-        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        fsync_directory(path.parent)
+        write_ledger(path, value, MAX_BYTES)
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):
         raise MaintenanceError("maintenance_state_unavailable") from None
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def fsync_directory(path):
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def _timestamp(value):
@@ -347,23 +293,7 @@ def maintenance_lock(data_dir):
 
 
 def is_running(data_dir):
-    fd = None
     try:
-        if not directory(data_dir):
-            return False
-        try:
-            fd = os.open(Path(data_dir) / LOCK_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except FileNotFoundError:
-            return False
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        return False
+        return lock_busy(Path(data_dir) / LOCK_FILE)
     except (OSError, ValueError):
         raise MaintenanceError("maintenance_state_unavailable") from None
-    finally:
-        if fd is not None:
-            os.close(fd)

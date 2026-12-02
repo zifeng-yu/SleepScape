@@ -1,5 +1,6 @@
 /* Read-only analysis, validated reports and generation-time evidence. No HTML from models. */
-import { add, el } from "./dom.js";
+import { add, el, factList as facts } from "./dom.js";
+import { asObject as object, knownLabel as known, validCount as count } from "./format.js";
 import { reportSection, validReport } from "./report.js";
 
 const EXECUTION = {
@@ -228,13 +229,6 @@ const GARMIN_FIELDS = [
     ["previous_stress", "previous.average_stress"],
 ];
 
-const object = (value) =>
-    value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const known = (mapping, value, fallback) =>
-    typeof value === "string" && Object.hasOwn(mapping, value)
-        ? mapping[value]
-        : fallback;
-const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const date = (value) =>
     typeof value === "string" && /^20\d\d-\d\d-\d\d$/.test(value) &&
         Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
@@ -256,12 +250,6 @@ const timestamp = (value, time) => instant(value) && typeof time?.dateTime === "
     ? time.dateTime(value, true) : "未知";
 const outcome = (value, mapping) => quantity(value) ? numberText(value)
     : known(mapping, value, "未知");
-
-function facts(rows) {
-    const list = el("dl", "analysis-facts");
-    for (const [label, value] of rows) add(list, el("dt", "", label), el("dd", "", value));
-    return list;
-}
 
 function missingList(values, time, mode = "required") {
     const list = el("ul", "readiness-missing");
