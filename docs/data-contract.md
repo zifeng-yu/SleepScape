@@ -481,6 +481,8 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 `daily-run`以Asia/Shanghai自然日作为幂等键。`SLEEPSCAPE_GARMIN_LOOKBACK_DAYS=N`允许1—31，睡眠/HRV明细与摘要均在D−(N−1)…D；首日前一天仅额外补心率，独立负荷背景为D−(N+30)…D−1。停机不扩大详细窗口，窗口外补采必须显式指定。采集审计仍保留今日资源的覆盖边界，任务完成不改变上游完整性含义，也不为当日卡片统一设置待确认。
 
+09:00 日任务额外请求一次当天的 `daily` 摘要。原始响应保留，审计标记为 `collection_state=provisional`、`wake_only=true`。仅将日期匹配且有效的 `bodyBatteryAtWakeTime` 写入标准化记录，供本轮看板和报告使用。空值或无效值不覆盖已有观测，错日期的响应记为无效且不更新记录。离线重放按同一标记执行。后续已结束日请求按原窗口更新完整摘要。
+
 `GET /api/v1/status.daily`与CLI `daily-status`复用只读投影：
 
 | 字段 | 含义 |

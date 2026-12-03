@@ -169,7 +169,8 @@ class Repository:
                 "UPDATE raw_snapshots SET last_seen = ? WHERE id = ?",
                 (result.fetched_at, snapshot_id),
             )
-            if valid:
+            # The extra morning query may provide no update to the wake value.
+            if valid and (records or not batch.metrics.get("wake_only")):
                 self._replace_records(request, records, snapshot_id, result.fetched_at)
             self._insert_request(
                 run_id,

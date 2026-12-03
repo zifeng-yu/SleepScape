@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -14,8 +14,10 @@ from sleepscape.config import Settings
 from sleepscape.domain.calendar import dates
 from sleepscape.domain.daily import schedule
 from sleepscape.domain.models import FetchResult
+from sleepscape.services.acceptance import audit
 from sleepscape.services.collection import CollectionError, collect, collection_lock
 from sleepscape.services.daily import daily_status, prepare_daily, run_daily
+from sleepscape.services.views import DashboardService
 from sleepscape.storage.daily_runtime import (
     COOLDOWN_FILE,
     MAX_DAYS,
@@ -24,9 +26,11 @@ from sleepscape.storage.daily_runtime import (
     read_state,
     write_state,
 )
+from sleepscape.storage.reader import DashboardReader
 from sleepscape.storage.repository import Repository
 
 NOW = datetime(2026, 3, 1, 1, tzinfo=UTC)
+DAY = date(2026, 3, 1)
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +75,32 @@ class Gateway:
         return FetchResult(request, payload, NOW.isoformat(), 200)
 
 
+class WakeGateway(Gateway):
+    def __init__(self, wake_value, *, response_day=DAY, fail_heart_rate=False):
+        super().__init__()
+        self.response_day = response_day
+        self.wake_value = wake_value
+        self.fail_heart_rate = fail_heart_rate
+
+    def fetch(self, request):
+        result = super().fetch(request)
+        if self.fail_heart_rate and request.resource == "heart_rate":
+            raise GarminError("network_retry_exhausted")
+        if request.resource != "daily" or request.start_date not in {
+            DAY.isoformat(),
+            (DAY - timedelta(days=1)).isoformat(),
+        }:
+            return result
+        day = date.fromisoformat(request.start_date)
+        payload = {
+            "calendarDate": (self.response_day if day == DAY else day).isoformat(),
+            "bodyBatteryAtWakeTime": self.wake_value if day == DAY else 61,
+            "averageStressLevel": 30,
+            "totalSteps": 1234,
+        }
+        return FetchResult(request, payload, result.fetched_at, result.http_status)
+
+
 @pytest.mark.parametrize("n", [1, 7, 31])
 @pytest.mark.parametrize(
     "now",
@@ -91,6 +121,8 @@ def test_strict_window_and_load_baselines_without_creating_files(settings, n, no
     for resource in ("sleep_summaries", "hrv_summaries"):
         assert covered(plan, resource) == dates(first, end - timedelta(days=1))
     assert covered(plan, "heart_rate") == dates(first - timedelta(days=1), end)
+    assert covered(plan, "daily") == dates(first - timedelta(days=1), end)
+    assert "daily" in metadata["provisional_resources"]
     baseline = set(covered(plan, "activities"))
     for night in covered(plan, "sleep"):
         assert set(dates(night - timedelta(days=31), night - timedelta(days=1))) <= baseline
@@ -98,6 +130,81 @@ def test_strict_window_and_load_baselines_without_creating_files(settings, n, no
     assert metadata["detail_days"] == n
     assert len({(r.resource, r.key) for r in plan}) == len(plan)
     assert not settings.data_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("wake_value", "wake_state"), [(72, "available"), (None, "missing"), (101, "missing")]
+)
+def test_daily_wake_value_is_visible_without_using_provisional_day_totals(
+    settings, wake_value, wake_state
+):
+    gateway = WakeGateway(wake_value)
+    result = run_daily(settings, now=NOW, gateway=gateway)
+    assert result["status"] == "completed"
+    today_calls = [
+        r for r in gateway.calls if r.resource == "daily" and r.start_date == DAY.isoformat()
+    ]
+    assert len(today_calls) == 1
+    assert today_calls[0].params == {"calendarDate": DAY.isoformat()}
+
+    view = DashboardService(settings)
+    next_day = DAY + timedelta(days=1)
+    with DashboardReader(settings.data_dir) as reader:
+        attempt = next(r for r in reader.attempts(DAY, DAY) if r["resource"] == "daily")
+        assert attempt["metrics"]["collection_state"] == "provisional"
+        assert attempt["metrics"]["provisional_dates"] == [DAY.isoformat()]
+        assert attempt["metrics"]["complete_day_through"] == "2026-02-28"
+        records = reader.summaries(DAY, DAY)
+        assert len(records) == (1 if wake_state == "available" else 0)
+        if records:
+            assert records[0]["data"]["raw"] == {"bodyBatteryAtWakeTime": wake_value}
+        view._now = lambda: NOW
+        card = view.readiness_night(reader, DAY)["cards"]["body_battery_at_wake"]
+        expected_value = wake_value if wake_state == "available" else None
+        assert (card["state"], card["value"]) == (wake_state, expected_value)
+
+        view._now = lambda: NOW + timedelta(days=1)
+        cards = view.readiness_night(reader, next_day)["cards"]
+        assert cards["previous_stress"]["value"] is None
+        assert cards["previous_steps"]["value"] is None
+
+    assert audit(settings)["data_replay"]["all_normalized_records_match"]
+    assert (
+        run_daily(settings, now=NOW + timedelta(days=1), gateway=WakeGateway(74))["status"]
+        == "completed"
+    )
+    with DashboardReader(settings.data_dir) as reader:
+        cards = view.readiness_night(reader, next_day)["cards"]
+        assert cards["previous_stress"]["value"] == 30
+        assert cards["previous_steps"]["value"] == 1234
+        card = view.readiness_night(reader, DAY)["cards"]["body_battery_at_wake"]
+        assert card["value"] == 74
+
+
+def test_daily_retry_rejects_wrong_date_and_keeps_wake_value_on_empty_response(settings):
+    yesterday = DAY - timedelta(days=1)
+    initial = run_daily(settings, now=NOW, gateway=WakeGateway(72, fail_heart_rate=True))
+    assert initial["status"] == "partial"
+
+    wrong_date = run_daily(
+        settings, now=NOW, retry=True, gateway=WakeGateway(99, response_day=yesterday)
+    )
+    assert wrong_date["status"] == "partial"
+    with DashboardReader(settings.data_dir) as reader:
+        attempt = [r for r in reader.attempts(DAY, DAY) if r["resource"] == "daily"][-1]
+        assert attempt["status"] == "invalid"
+        assert "unexpected_summary_date" in {issue["code"] for issue in attempt["issues"]}
+        rows = reader.summaries(yesterday, DAY)
+        assert [row["data"]["body_battery_at_wake"] for row in rows] == [61, 72]
+
+    empty = run_daily(settings, now=NOW, retry=True, gateway=WakeGateway(None))
+    assert empty["status"] == "completed"
+    with DashboardReader(settings.data_dir) as reader:
+        records = reader.summaries(DAY, DAY)
+        assert records[0]["data"]["body_battery_at_wake"] == 72
+    replay = audit(settings)["data_replay"]
+    assert replay["all_normalized_records_match"]
+    assert replay["request_status_mismatches"] == replay["request_record_count_mismatches"] == 0
 
 
 def test_schedule_shanghai_nine_and_year_boundary():

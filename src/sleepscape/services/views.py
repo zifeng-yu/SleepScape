@@ -57,6 +57,7 @@ source_date_differs_from_configured_date configured_timezone_fallback
 activity_source_date_differs_from_configured_date activity_source_date_unavailable
 activity_date_unavailable incomplete_activity_pagination duplicate_activity_id
 unsupported_resource invalid_timezone empty_payload empty_object invalid_payload
+unexpected_summary_date
 authentication_retry_exhausted authentication_network_retry_exhausted
 authentication_network_error credential_file_unavailable authentication_invalid_response
 retry_after_deferred authorization_failed http_error retry_exhausted invalid_json_response
@@ -413,6 +414,9 @@ class DashboardService:
         previous = (day - timedelta(days=1)).isoformat()
         daily = context.select(previous, "daily_summary", ("daily_summaries",))
         legacy = context.select(previous, "daily_summary_legacy", ("daily",))
+        legacy_attempt = context.success.get(("daily", previous), {})
+        if legacy_attempt.get("metrics", {}).get("collection_state") == "provisional":
+            legacy = None
         stress = context.select(previous, "stress_daily", ("stress",))
         steps = context.select(previous, "steps_daily", ("steps",))
         wake = context.select(value, "daily_summary_legacy", ("daily",))

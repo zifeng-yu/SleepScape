@@ -33,15 +33,18 @@ def _finite(value: Any) -> bool:
 
 
 class _Normalizer:
-    def __init__(self, request: DataRequest, timezone: str):
+    def __init__(self, request: DataRequest, timezone: str, *, wake_only: bool = False):
         self.request = request
         self.zone = ZoneInfo(timezone)
+        self.wake_only = wake_only
         self.batch = NormalizedBatch(
             metrics={
                 "normalization_version": VERSION,
                 "payload_shape_valid": True,
             }
         )
+        if wake_only:
+            self.batch.metrics["wake_only"] = True
         self.issue_keys: set[tuple[str, str, str]] = set()
         self.record_keys: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -493,6 +496,17 @@ class _Normalizer:
 
     def daily(self, obj: dict[str, Any], *, legacy: bool) -> None:
         data = self.data()
+        if legacy and self.wake_only:
+            day = self.day(obj)
+            if day is None or day != self.request.start_date:
+                self.issue("unexpected_summary_date", "calendarDate", "error")
+                return
+            wake = self.field(
+                data, obj, "body_battery_at_wake", "bodyBatteryAtWakeTime", maximum=100
+            )
+            if wake is not None:
+                self.add("daily_summary_legacy", data, day)
+            return
         self.field(data, obj, "data_source", "source", numeric=False)
         if legacy:
             mapping = {
@@ -858,10 +872,12 @@ def normalize(
     request: DataRequest,
     payload: JsonValue,
     timezone: str = "Asia/Shanghai",
+    *,
+    wake_only: bool = False,
 ) -> NormalizedBatch:
     """Normalize a response without network, filesystem, or database side effects."""
     try:
-        worker = _Normalizer(request, timezone)
+        worker = _Normalizer(request, timezone, wake_only=wake_only)
     except (ZoneInfoNotFoundError, ValueError, TypeError):
         return NormalizedBatch(
             issues=[

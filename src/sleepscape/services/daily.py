@@ -39,7 +39,7 @@ def prepare_daily(settings, *, now=None):
         "history_start": (today - timedelta(days=history)).isoformat(),
         "complete_day_through": (today - timedelta(days=1)).isoformat(),
         "provisional_dates": [today.isoformat()],
-        "provisional_resources": sorted(PROVISIONAL_RESOURCES),
+        "provisional_resources": sorted(PROVISIONAL_RESOURCES | {"daily"}),
         "timezone": "Asia/Shanghai",
         "planned_requests": len(plan),
         "analysis": "separate_report_stage",

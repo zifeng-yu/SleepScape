@@ -212,6 +212,7 @@ def collect(
             "plan": metadata,
         }
         own_gateway = gateway is None
+        provisional_resources = metadata.get("provisional_resources", PROVISIONAL_RESOURCES)
         try:
             if on_start:
                 on_start(run_id)
@@ -225,8 +226,21 @@ def collect(
                         if request.resource == "activities"
                         else gateway.fetch(request)
                     )
+                    provisional_dates = [
+                        day
+                        for day in metadata.get("provisional_dates", [])
+                        if request.resource in provisional_resources
+                        and request.start_date is not None
+                        and request.end_date is not None
+                        and request.start_date <= day <= request.end_date
+                    ]
                     try:
-                        batch = normalize(request, result.payload, settings.timezone)
+                        batch = normalize(
+                            request,
+                            result.payload,
+                            settings.timezone,
+                            wake_only=request.resource == "daily" and bool(provisional_dates),
+                        )
                     except Exception:
                         batch = NormalizedBatch(
                             issues=[
@@ -238,14 +252,6 @@ def collect(
                             ],
                             metrics={"payload_shape_valid": False},
                         )
-                    provisional_dates = [
-                        day
-                        for day in metadata.get("provisional_dates", [])
-                        if request.resource in PROVISIONAL_RESOURCES
-                        and request.start_date is not None
-                        and request.end_date is not None
-                        and request.start_date <= day <= request.end_date
-                    ]
                     if metadata.get("mode") == "sync":
                         batch.metrics["provisional_dates"] = provisional_dates
                         batch.metrics["collection_state"] = (

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from test_readiness_service import DAY, NOW, complete
 from test_readiness_service import data as readiness_data
 
+from sleepscape.adapters.garmin import GarminError
 from sleepscape.app import create_app
 from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
@@ -27,6 +28,7 @@ from sleepscape.resources import (
 from sleepscape.services import daily, readiness
 from sleepscape.services import sleep_analysis as service
 from sleepscape.services.backup import backup_and_check_restore
+from sleepscape.services.collection import collect
 from sleepscape.services.sleep_inputs import read_snapshot
 from sleepscape.storage import environment, morning_feeling
 from sleepscape.storage import model_runtime as runtime
@@ -817,29 +819,40 @@ def test_automatic_switch_is_separate_from_explicit_run(prepared):
     assert run(settings)["results"][0]["state"] == "complete"
 
 
+@pytest.mark.parametrize("wake_request_fails", [False, True])
 def test_daily_releases_collection_lock_and_failed_report_does_not_undo_environment_ack(
-    prepared, monkeypatch
+    prepared, monkeypatch, wake_request_fails
 ):
     settings, batch = prepared
     readiness.prepare_readiness(settings)
     calls = []
 
+    class WakeGateway:
+        def fetch(self, request):
+            if wake_request_fails:
+                raise GarminError("network_retry_exhausted")
+            return FetchResult(
+                request,
+                {"calendarDate": str(DAY), "bodyBatteryAtWakeTime": 72},
+                NOW.isoformat(),
+                200,
+            )
+
     def collected(settings, *args, **kwargs):
         assert kwargs["_lock_held"] and collection_busy(settings.data_dir)
-        with Repository(settings.data_dir) as repo:
-            task = repo.start_run(kwargs["metadata"])
-            kwargs["on_start"](task)
-            summary = {
-                "status": "completed",
-                "completed_resources": 1,
-                "failed_resources": 0,
-                "http_requests": 1,
-            }
-            repo.finish_run(task, "completed", summary)
-        return summary
+        # The prepared repository already supplies the other Garmin observations.
+        (wake_request,) = [
+            r for r in kwargs["plan"] if r.resource == "daily" and r.start_date == str(DAY)
+        ]
+        return collect(
+            settings, *args, **(kwargs | {"gateway": WakeGateway(), "plan": [wake_request]})
+        )
 
-    def failed_model(*_):
+    def failed_model(_model, request):
         assert not collection_busy(settings.data_dir)
+        observations = json.loads(request.messages[1].content)
+        wake = observations["nights"][-1]["measurements"].get("sleep.body_battery_at_wake")
+        assert wake == (None if wake_request_fails else {"value": 72, "unit": "points"})
         payload = copy.deepcopy(batch)
         payload["records"][0].update(seq=2, mono_start_ms=120000, mono_end_ms=180000)
         ack = environment.ingest(
@@ -852,10 +865,11 @@ def test_daily_releases_collection_lock_and_failed_report_does_not_undo_environm
     monkeypatch.setattr(daily, "collect", collected)
     monkeypatch.setattr(service, "call_model", failed_model)
     result = daily.run_daily(settings, now=NOW)
-    assert result["status"] == "completed"
+    expected_status = "partial" if wake_request_fails else "completed"
+    assert result["status"] == expected_status
     assert result["reports"]["status"] == "partial"
     assert calls
-    assert daily_state(settings.data_dir)["days"][-1]["status"] == "completed"
+    assert daily_state(settings.data_dir)["days"][-1]["status"] == expected_status
     with sqlite3.connect(settings.data_dir / "sleepscape.sqlite3") as db:
         assert (
             db.execute(

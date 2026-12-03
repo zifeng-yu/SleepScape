@@ -72,7 +72,12 @@ def _reconstruct(request, raw, timezone):
             }
         )
         if request["resource"] == "activities_page"
-        else normalize(data_request, payload, timezone)
+        else normalize(
+            data_request,
+            payload,
+            timezone,
+            wake_only=json.loads(request["metrics_json"]).get("wake_only") is True,
+        )
     )
     return FetchResult(data_request, payload, request["fetched_at"], request["http_status"]), batch
 
@@ -88,10 +93,15 @@ def _replay(source, requests, destination: Path, timezone: str) -> dict:
             if snapshot is None:
                 raise ValueError("missing_snapshot")
             snapshots[snapshot_id] = dict(snapshot)
+    replaced_requests = [
+        request
+        for request in requests
+        if request["record_count"] or not json.loads(request["metrics_json"]).get("wake_only")
+    ]
     source_rows = [
         row
         for row in source.execute("SELECT * FROM normalized_records")
-        if _in_scope(row, requests)
+        if _in_scope(row, replaced_requests)
     ]
     expected = _record_map(source_rows)
     invalid_batches = 0

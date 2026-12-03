@@ -135,4 +135,6 @@ def build_daily_plan(today: date, lookback_days: int) -> list[DataRequest]:
                 result.append(range_request(request.resource, start, end))
         else:
             result.append(request)
+    # The current-day legacy summary can already contain the Garmin wake value.
+    result.append(daily_request("daily", today))
     return result
