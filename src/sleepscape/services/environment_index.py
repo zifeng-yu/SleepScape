@@ -113,7 +113,7 @@ def prepare_environment_index(
             backup_and_check_restore(settings)
         schema = migrate_index(settings.data_dir)
         target = TIME_MAPPING_ALGORITHM if fixed_offset else ALGORITHM
-        changed = force and ((schema["schema_version"] == 1) != fixed_offset)
+        changed = force and schema.get("algorithm", ALGORITHM) != target
         if changed:
             require_capacity(
                 settings.data_dir,

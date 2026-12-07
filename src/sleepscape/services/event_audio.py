@@ -8,7 +8,7 @@ import wave
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime
 
-from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, project
+from sleepscape.domain.environment_clock import BYPASS, SEGMENT_POLICIES, project
 from sleepscape.domain.environment_time import TIME_MAPPING_ALGORITHM, utc_to_us
 from sleepscape.services.views import DashboardService
 from sleepscape.storage import event_audio as clips
@@ -57,7 +57,7 @@ def _bounds(db, clip, window):
     hi = min(clip["offset"] + clip["size"], (row[2] - mono) * 1000 // 125)
     if hi <= lo:
         return (0, 0)
-    if row[4] == ALGORITHM:
+    if row[4] in SEGMENT_POLICIES:
         segs = read_segments(db, (clip["device"], clip["boot"]), min(mono, row[1]), row[2])
         event = project(segs, row[1] * 1000, row[2] * 1000)
         interval = project(segs, min(mono, row[1]) * 1000, row[2] * 1000)

@@ -72,9 +72,9 @@ def merged(ranges):
     return out
 
 
-def update_segments(db, key, anchors):
+def update_segments(db, key, anchors, algorithm):
     old = {s.start: s for s in read_segments(db, key)}
-    new = {s.start: s for s in clock_segments(anchors)}
+    new = {s.start: s for s in clock_segments(anchors, algorithm)}
     touched = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
     db.executemany(
         f"DELETE FROM {TABLE} WHERE device_id=? AND boot_id=? AND start_ms=?",
@@ -113,7 +113,7 @@ def projections(records, segments, version):
         )
 
 
-def refresh(db, boot, anchors, new_records, accepted_count, force):
+def refresh(db, boot, anchors, new_records, accepted_count, force, algorithm):
     key = boot["device_id"], boot["boot_id"]
     version = boot["mapping_version"] + int(force or boot["mapping_json"] is None)
     changes = []
@@ -122,7 +122,7 @@ def refresh(db, boot, anchors, new_records, accepted_count, force):
         or boot["mapping_json"] is None
         or boot["indexed_anchor_revision"] != boot["anchor_revision"]
     ):
-        changes = update_segments(db, key, anchors())
+        changes = update_segments(db, key, anchors(), algorithm)
     sql = """SELECT r.device_id,r.boot_id,r.record_type,r.seq,r.profile_id,
                   r.mono_start_ms,r.mono_end_ms FROM environment_records r
            WHERE r.device_id=? AND r.boot_id=?"""

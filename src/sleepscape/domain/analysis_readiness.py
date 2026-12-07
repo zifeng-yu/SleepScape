@@ -9,7 +9,7 @@ import math
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, MAX_WINDOW_US
+from sleepscape.domain.environment_clock import BYPASS, MAX_WINDOW_US, SEGMENT_POLICIES
 from sleepscape.domain.environment_time import summarize_intervals
 from sleepscape.domain.sleep_window import SLEEP_CONFLICTS, sleep_window, utc_instant
 
@@ -497,7 +497,7 @@ class _Evaluation:
                 "conflict",
                 expected="known_time",
             )
-        segmented = environment.get("time_mapping_algorithm") == ALGORITHM
+        segmented = environment.get("time_mapping_algorithm") in SEGMENT_POLICIES
         usable, grid = [], {}
         for left, right, row in sorted(rows, key=lambda item: item[:2]):
             state = self.time_state(row)

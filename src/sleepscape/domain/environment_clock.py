@@ -8,7 +8,8 @@ from itertools import groupby, pairwise
 from sleepscape.domain.environment import MAX_SAFE_INTEGER
 from sleepscape.domain.environment_time import MAX_UTC_US, MIN_UTC_US, _snapshot
 
-ALGORITHM = "boot-local-anchors-1"
+ALGORITHM = "boot-local-anchors-2"
+SEGMENT_POLICIES = frozenset({"boot-local-anchors-1", ALGORITHM})
 MINUTE_MS = 60_000
 MAX_WINDOW_US = 60_012_000
 BYPASS = "isolated_anchor_bypassed"
@@ -242,7 +243,9 @@ def _sweep(intervals):
         previous = pos
 
 
-def clock_segments(anchors):
+def clock_segments(anchors, algorithm=ALGORITHM):
+    if algorithm not in SEGMENT_POLICIES:
+        raise ValueError("unsupported_clock_policy")
     by_source = defaultdict(list)
     for raw in anchors:
         a = _snapshot(raw)
@@ -269,14 +272,25 @@ def clock_segments(anchors):
                 overlaps.append((lo, hi))
     ends = [right for _, right in overlaps]
     result = []
+    latest_utc = None
     for s in pieces:
-        if overlaps and s.utc is not None:
+        if s.utc is not None:
             lo, hi = s.at(s.start * 1000), s.at(s.end * 1000)
             blocked = []
+            # A large backward step can put the entire new piece before the
+            # first observed UTC, with no literal overlap. Never publish that
+            # reversed chronology. Resume where the new clock catches up.
+            if algorithm == ALGORITHM and latest_utc is not None and lo < latest_utc:
+                blocked.append((lo, min(hi, latest_utc)))
             i = bisect_right(ends, lo)
             while i < len(overlaps) and overlaps[i][0] < hi:
-                blocked.append((max(lo, overlaps[i][0]), min(hi, overlaps[i][1])))
+                left, right = max(lo, overlaps[i][0]), min(hi, overlaps[i][1])
+                if blocked and left <= blocked[-1][1]:
+                    blocked[-1] = (blocked[-1][0], max(blocked[-1][1], right))
+                else:
+                    blocked.append((left, right))
                 i += 1
+            latest_utc = hi if latest_utc is None else max(latest_utc, hi)
             s = replace(s, overlaps=tuple(blocked))
         result.append(s)
     return result

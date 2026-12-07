@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sleepscape.domain.environment import TimeAnchor, canonical_json
-from sleepscape.domain.environment_clock import ALGORITHM, clock_segments
+from sleepscape.domain.environment_clock import ALGORITHM, SEGMENT_POLICIES, clock_segments
 from sleepscape.domain.environment_integrity import validate_environment_row
 from sleepscape.domain.environment_time import (
     MAX_UTC_US,
@@ -123,8 +123,12 @@ def index_available(connection: sqlite3.Connection) -> bool:
         ).fetchone()
         is not None
     )
-    expected = (INDEX_VERSION, ALGORITHM) if segmented else (1, TIME_MAPPING_ALGORITHM)
-    if [tuple(row) for row in versions] != [expected]:
+    supported = (
+        {(INDEX_VERSION, a) for a in SEGMENT_POLICIES}
+        if segmented
+        else {(1, TIME_MAPPING_ALGORITHM)}
+    )
+    if len(versions) != 1 or tuple(versions[0]) not in supported:
         raise EnvironmentError("environment_index_schema_unsupported")
     if (
         segmented
@@ -155,11 +159,15 @@ def migrate_index(data_dir: Path) -> dict:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 if index_available(connection):
-                    version = connection.execute(
-                        "SELECT version FROM environment_index_schema"
-                    ).fetchone()[0]
+                    version, algorithm = connection.execute(
+                        "SELECT version,algorithm FROM environment_index_schema"
+                    ).fetchone()
                     connection.commit()
-                    return {"status": "already_initialized", "schema_version": version}
+                    return {
+                        "status": "already_initialized",
+                        "schema_version": version,
+                        "algorithm": algorithm,
+                    }
                 for statement in _SCHEMA.split(";"):
                     if statement.strip():
                         connection.execute(statement)
@@ -283,10 +291,10 @@ def refresh_boot(
     if not force and boot["source_revision"] == boot["indexed_revision"]:
         return {"changed": False, "record_count": boot["record_count"]}
     try:
-        if (
-            connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[0]
-            == ALGORITHM
-        ):
+        algorithm = connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[
+            0
+        ]
+        if algorithm in SEGMENT_POLICIES:
             segments.refresh(
                 connection,
                 boot,
@@ -294,6 +302,7 @@ def refresh_boot(
                 new_records,
                 accepted_count,
                 force,
+                algorithm,
             )
             return {"changed": True, "record_count": boot["record_count"]}
         if (
@@ -500,7 +509,7 @@ def switch_algorithm(data_dir: Path, target: str) -> dict | None:
                   AND (old.utc_start_us<>new.utc_start_us OR old.utc_end_us<>new.utc_end_us))
                 FROM main.environment_time_index old JOIN temp.environment_time_index new
                 USING(device_id,boot_id,record_type,seq)""").fetchone()
-            if old == ALGORITHM:
+            if old in SEGMENT_POLICIES:
                 db.execute(f"DROP TABLE main.{segments.TABLE}")
             db.execute("DELETE FROM main.environment_time_index")
             db.execute("DELETE FROM main.environment_index_boots")
@@ -529,10 +538,9 @@ def validate_index(connection: sqlite3.Connection) -> None:
     try:
         if not index_available(connection):
             return
-        local = (
-            connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[0]
-            == ALGORITHM
-        )
+        algorithm = connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[
+            0
+        ]
         for boot in _rows(connection.execute("SELECT * FROM environment_index_boots")):
             key = boot["device_id"], boot["boot_id"]
             raw_counts = [
@@ -550,11 +558,11 @@ def validate_index(connection: sqlite3.Connection) -> None:
             clean = boot["source_revision"] == boot["indexed_revision"]
             if clean and boot["indexed_anchor_revision"] != boot["anchor_revision"]:
                 raise ValueError
-            if local:
+            if algorithm in SEGMENT_POLICIES:
                 stored = segments.read_segments(connection, key)
                 if clean and (
                     boot["mapping_json"] != "{}"
-                    or stored != clock_segments(_anchors(connection, *key))
+                    or stored != clock_segments(_anchors(connection, *key), algorithm)
                 ):
                     raise ValueError
                 rows = connection.execute(

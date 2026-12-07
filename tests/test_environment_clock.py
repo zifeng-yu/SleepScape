@@ -90,6 +90,12 @@ def test_usb_jitter_quality_conflicts_outage_and_bounded_extrapolation():
     assert clock_segments([anchor(0).model_copy(update={"uncertainty_ms": 251})]) == []
 
 
+def test_large_backstep_into_preboot_utc_does_not_create_reversed_history():
+    pieces = clock_segments([anchor(i * H, -12 * H * 1000 * (i >= 4)) for i in range(20)])
+    assert project(pieces, 4 * H * 1000, 5 * H * 1000).state == "conflict"
+    assert project(pieces, 16 * H * 1000, 17 * H * 1000).state == "estimated"
+
+
 def test_exact_integer_limits_and_half_open_query():
     pts = [anchor(0), anchor(1000, 200), anchor(3 * H, 200)]
     pieces = clock_segments(pts)

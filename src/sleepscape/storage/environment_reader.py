@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from sleepscape.domain.environment import DeviceStatus, MeasurementProfile, Record
-from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, MAX_WINDOW_US, project
+from sleepscape.domain.environment_clock import BYPASS, MAX_WINDOW_US, SEGMENT_POLICIES, project
 from sleepscape.domain.environment_time import utc_to_us
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, EnvironmentError
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available
@@ -162,7 +162,7 @@ class EnvironmentReader:
         }
         if self.state != "available":
             return result
-        if self.algorithm == ALGORITHM:
+        if self.algorithm in SEGMENT_POLICIES:
             result["window_clock_conflict"] = window_conflict(
                 self.connection, instant_us(start), instant_us(end)
             )
@@ -194,7 +194,7 @@ class EnvironmentReader:
                     )
                 item["profile"] = profiles[key]
                 record = _RECORD.validate_json(item.pop("payload_json"))
-                if self.algorithm == ALGORITHM:
+                if self.algorithm in SEGMENT_POLICIES:
                     boot = (item["device_id"], item["boot_id"])
                     left, right = record.mono_start_ms, record.mono_end_ms
                     cached = clocks.get(boot)
@@ -294,7 +294,7 @@ class EnvironmentReader:
                     or latest["record"]["measurement_profile_id"] != latest["profile_id"]
                 ):
                     raise ValueError
-                if self.algorithm == ALGORITHM:
+                if self.algorithm in SEGMENT_POLICIES:
                     left, right = (latest["record"][k] for k in ("mono_start_ms", "mono_end_ms"))
                     clock = read_segments(
                         self.connection, (device_id, latest["boot_id"]), left, right
