@@ -130,7 +130,7 @@ def test_readonly_shadow_verification_replays_real_shape_without_source_migratio
     assert report["source_read_only"] is True
     assert report["mode"] == "shadow_rebuild"
     assert report["checked_at"].endswith("Z")
-    assert report["fact_scope"] == "garmin_and_environment_original_tables"
+    assert report["fact_scope"] == "all_non_clock_tables"
     assert report["facts_unchanged"] is True
     assert report["repeated_rebuild_consistent"] is True
     assert report["indexed_record_count"] == 1

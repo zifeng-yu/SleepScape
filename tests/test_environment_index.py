@@ -78,9 +78,7 @@ def test_duplicate_ingest_does_not_duplicate_index_or_change_mapping(settings, p
     assert rows(settings, "environment_index_boots", "source_revision=indexed_revision") == [(1,)]
 
 
-def test_compatible_incremental_anchor_advances_revision_without_rewriting_history(
-    settings, payload
-):
+def test_compatible_incremental_anchor_updates_basis_without_changing_times(settings, payload):
     index.migrate_index(settings.data_dir)
     ingest(settings, payload)
     original = rows(settings, "environment_time_index")[0]
@@ -92,7 +90,9 @@ def test_compatible_incremental_anchor_advances_revision_without_rewriting_histo
         anchor_id="later-compatible", monotonic_ms=120000, utc_at="2026-01-01T00:02:00Z"
     )
     ingest(settings, newer)
-    assert rows(settings, "environment_time_index")[0] == original
+    updated = rows(settings, "environment_time_index")[0]
+    assert updated[:9] == original[:9]
+    assert updated[9] == '["0","later-compatible"]'
     versions = rows(
         settings,
         "environment_index_boots",

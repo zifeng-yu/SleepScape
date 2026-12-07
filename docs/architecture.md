@@ -49,7 +49,7 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 | --- | --- |
 | 采集和看板日期 | `domain/calendar.py` 生成日期范围，`daily.py` 计算上海日任务窗口，`dashboard_dates.py` 裁剪展示范围。`training_load.py` 提供严格 30 日比较。离线核验排除失败来源，看板可展示带陈旧标记的旧值。 |
 | 环境接收 | `domain/environment.py` 和 `environment_integrity.py` 校验批次与档案。登记、令牌轮换及 USB 会话由 `services/environment*.py` 编排，`storage/environment.py` 在事务提交后确认记录。 |
-| UTC 与曲线 | `domain/environment_time.py` 计算锚点映射；`storage/environment_index.py` 维护可重建索引，`environment_reader.py` 有界查询。`services/environment_dashboard.py` 按配置、boot 分段，复用 `domain/metrics.py` 和 `environment_display.py` 投影分钟窗口及极值。 |
+| UTC 与曲线 | `domain/environment_clock.py` 计算分段映射，`environment_time.py` 提供 UTC 运算及既有索引兼容。`storage/environment_segments.py` 持久化映射段，`environment_index.py` 负责索引事务、切换与恢复校验，`environment_reader.py` 有界查询。`services/environment_dashboard.py` 按配置与连续观测分段，复用指标注册表和分钟窗口降采样。 |
 | 核验与报告 | `domain/analysis_readiness.py` 核对未降采样的四通道和 Garmin 必需项。`services/readiness.py` 与 `analysis_views.py` 区分当前检查和历史审计。`storage/schema.py` 供检查与报告仓库核对可选结构、打开既有事实库。 |
 | 日任务与模型 | `services/daily.py` 协调采集结束后的本地复查和报告处理。`model_call.py` 监督限时子进程，`model_health.py` 负责显式合成探针。模型协议、配置、投影及审计见[模型层方案](plans/models.md#参考与分层)。 |
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
@@ -59,6 +59,8 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 ## 存储和运行边界
 
 云端持续运行主库，本机保留迁移时的副本，USB 本地采集写入本机库。主库使用 SQLite WAL。原始响应压缩保存，标准记录按来源维护当前值，请求与运行审计保留失败和修订。看板用独立只读快照查询，启动及 GET 均不迁移。环境原始单调时间和锚点独立保存，索引启用后与摄取同事务更新；未知 UTC 保持缺失。显式索引重建在备份恢复核验后进行，影子重放只读源库。[环境索引操作](operations.md#环境时间索引与只读查询)
+
+环境校时升级只重算时间派生数据。事实、历史检查审计、报告及生成时证据不随算法改写；局部不可归时不能撤销别处有依据的观测。[三层边界与分段映射方案](plans/hardware.md#环境时间长期映射)
 
 单 worker Uvicorn 提供 API 和包内静态资源，远程由 Caddy 提供 HTTPS。环境批次和音频端点分别认证，设备身份与浏览器密码、Garmin 凭据分开。USB 本地身份只用于本机采集，转联网时显式配置真实令牌。Node 和 Playwright 用于开发回归。[访问与采集合同](data-contract.md)
 

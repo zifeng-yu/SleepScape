@@ -9,10 +9,25 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sleepscape.config import Settings
-from sleepscape.services.backup import TABLES, _copy, _validate, backup_and_check_restore
+from sleepscape.domain.environment_clock import ALGORITHM
+from sleepscape.domain.environment_time import TIME_MAPPING_ALGORITHM
+from sleepscape.services.backup import (
+    TABLES,
+    _copy,
+    _validate,
+    backup_and_check_restore,
+    source_size,
+)
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, EnvironmentError
-from sleepscape.storage.environment_index import INDEX_TABLES, migrate_index, rebuild_index
+from sleepscape.storage.environment_index import (
+    INDEX_TABLES,
+    migrate_index,
+    rebuild_index,
+    switch_algorithm,
+)
+from sleepscape.storage.environment_segments import TABLE as SEGMENTS
 from sleepscape.storage.reports import write_private_json
+from sleepscape.storage.usage import require_capacity
 
 FACT_TABLES = TABLES + ENVIRONMENT_TABLES
 
@@ -33,6 +48,8 @@ def _present(connection: sqlite3.Connection) -> bool:
     if not set(FACT_TABLES) <= tables:
         raise EnvironmentError("environment_index_source_schema_invalid")
     present = set(INDEX_TABLES) & tables
+    if SEGMENTS in tables and not present:
+        raise EnvironmentError("environment_index_schema_incomplete")
     if present and present != set(INDEX_TABLES):
         raise EnvironmentError("environment_index_schema_incomplete")
     return bool(present)
@@ -40,10 +57,17 @@ def _present(connection: sqlite3.Connection) -> bool:
 
 def _fingerprints(connection: sqlite3.Connection) -> dict[str, tuple[int, str]]:
     result = {}
-    for table in FACT_TABLES:
+    tables = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    )
+    for (table,) in tables:
+        if table in (*INDEX_TABLES, SEGMENTS):
+            continue
         digest = hashlib.sha256()
         count = 0
-        for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid"):
+        quoted = '"' + table.replace('"', '""') + '"'
+        for row in connection.execute(f"SELECT * FROM {quoted} ORDER BY rowid"):
             for cell in row:
                 value = (
                     b"blob:" + cell
@@ -75,16 +99,30 @@ def _projection(connection: sqlite3.Connection) -> tuple[int, str]:
     return count, digest.hexdigest()
 
 
-def prepare_environment_index(settings: Settings, force: bool = False) -> dict:
+def prepare_environment_index(
+    settings: Settings, force: bool = False, fixed_offset: bool = False
+) -> dict:
     """Only an explicit command calls this; first migration/force requires a verified backup."""
     try:
+        if fixed_offset and not force:
+            raise EnvironmentError("environment_index_rebuild_required")
         with closing(_source(settings.data_dir)) as source:
             present = _present(source)
         backed_up = not present or force
         if backed_up:
             backup_and_check_restore(settings)
         schema = migrate_index(settings.data_dir)
-        result = rebuild_index(settings.data_dir, force=force)
+        target = TIME_MAPPING_ALGORITHM if fixed_offset else ALGORITHM
+        changed = force and ((schema["schema_version"] == 1) != fixed_offset)
+        if changed:
+            require_capacity(
+                settings.data_dir,
+                "backup",
+                required_bytes=2 * source_size(settings.data_dir / "sleepscape.sqlite3"),
+            )
+            switch_algorithm(settings.data_dir, target)
+            schema = {"status": "switched", "schema_version": 1 if fixed_offset else 2}
+        result = rebuild_index(settings.data_dir, force=force and not changed)
         return {
             "status": result["status"],
             "backup_verified": backed_up,
@@ -102,7 +140,7 @@ def verify_environment_index(settings: Settings) -> dict:
     metadata = {
         "checked_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "mode": "shadow_rebuild",
-        "fact_scope": "garmin_and_environment_original_tables",
+        "fact_scope": "all_non_clock_tables",
     }
     report = {"status": "failed", "code": "environment_index_verification_failed"}
     try:
@@ -118,7 +156,12 @@ def verify_environment_index(settings: Settings) -> dict:
                     "OR anchor_revision != indexed_anchor_revision LIMIT 1"
                 ).fetchone()
             )
-            previous = _projection(source) if current else None
+            same_policy = (
+                present
+                and source.execute("SELECT algorithm FROM environment_index_schema").fetchone()[0]
+                == ALGORITHM
+            )
+            previous = _projection(source) if current and same_policy else None
             with TemporaryDirectory(prefix="sleepscape-environment-index-") as directory:
                 temporary = Path(directory)
                 temporary.chmod(0o700)
@@ -130,6 +173,7 @@ def verify_environment_index(settings: Settings) -> dict:
                     if _fingerprints(shadow) != original:
                         raise EnvironmentError("environment_index_snapshot_mismatch")
                 migrate_index(temporary)
+                comparison = switch_algorithm(temporary, ALGORITHM)
                 rebuild_index(temporary, force=True)
                 with closing(_source(temporary)) as shadow:
                     first = _projection(shadow)
@@ -156,6 +200,7 @@ def verify_environment_index(settings: Settings) -> dict:
                     "source_index_present": present,
                     "source_index_current": bool(current),
                     "source_index_matches": previous == first if previous is not None else None,
+                    "policy_comparison": comparison,
                     "fact_table_count": len(original),
                     "fact_row_count": sum(value[0] for value in original.values()),
                     "indexed_record_count": first[0],

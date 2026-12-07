@@ -255,7 +255,10 @@ def _events(environment, rows, start, end, summary):
             or not _number(event.get("max_1s_rms_dbfs"))
             or not -200 <= event["max_1s_rms_dbfs"] <= 0
             or not _number(event.get("active_duration_ms"))
-            or not 0 < event["active_duration_ms"] <= (right - left).total_seconds() * 1000
+            or not 0
+            < event["active_duration_ms"]
+            <= row.get("duration_ms", (right - left).total_seconds() * 1000)
+            or "isolated_anchor_bypassed" in row.get("time_flags", ())
         ):
             incomplete = True
             continue
@@ -265,6 +268,9 @@ def _events(environment, rows, start, end, summary):
                 "end_at": _stamp(right),
                 "profile_segment": "segment-1",
                 "active_seconds": event["active_duration_ms"] / 1000,
+                "device_duration_ms": row.get(
+                    "duration_ms", round((right - left).total_seconds() * 1000)
+                ),
                 "max_1s_rms_dbfs": event["max_1s_rms_dbfs"],
                 "merged": event["merged"],
                 "incomplete": False,
@@ -642,10 +648,19 @@ def _validate_input(p):
         ids.append(row["id"])
     for row in p["events"]:
         left, right = _instant(row["start_at"]), _instant(row["end_at"])
-        _assert(
-            start <= left < right <= end
-            and 0 < row["active_seconds"] <= (right - left).total_seconds()
-        )
+        span = (right - left).total_seconds()
+        bound = span
+        if c["policy_version"] == POLICY_VERSION:
+            duration = row.get("device_duration_ms")
+            _assert(
+                type(duration) is int
+                and 0 < duration <= 60000
+                and abs(round(span * 1_000_000) - duration * 1000) <= math.ceil(duration / 5)
+            )
+            bound = duration / 1000
+        else:
+            _assert("device_duration_ms" not in row)
+        _assert(start <= left < right <= end and 0 < row["active_seconds"] <= bound)
         ids.append(row["id"])
     if "morning_feeling" in p:
         feeling = p["morning_feeling"]
@@ -660,7 +675,7 @@ def _validate_input(p):
         _assert(start <= _instant(row["window_start"]) < _instant(row["window_end"]) <= end)
         if row["code"] == LIGHT_BUS_WARNING:
             _assert(
-                c["policy_version"] == POLICY_VERSION
+                c["policy_version"] in {"dual-source-coverage-2", POLICY_VERSION}
                 and row["metric"] == "illuminance_lux"
                 and row["recoverability"] == "unrecoverable"
                 and type(row["expected"]) is int

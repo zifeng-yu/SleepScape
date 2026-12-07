@@ -23,7 +23,7 @@ function gap(overrides = {}) {
 function readiness(state = "waiting_data", overrides = {}) {
     const complete = state === "ready";
     const result = {
-        policy_version: "dual-source-coverage-2", night_date: NIGHT, checked_at: CHECKED,
+        policy_version: "dual-source-coverage-3", night_date: NIGHT, checked_at: CHECKED,
         policy: { min_channel_coverage: 0.99, max_affected_span_seconds: 300 },
         data_state: state, core_ready: complete, quality_state: complete ? "complete" : "insufficient",
         warnings: [],
@@ -328,7 +328,7 @@ test("history labels saved check time and supports unknown or absent checks", as
         const body = await response.json();
         const states = ["ready", "waiting_data", "expired_unanalyzed", "not_evaluated", "ready", "SYNTHETIC_STATE", null];
         body.items = body.items.map((item, index) => ({ ...item,
-            analysis_summary: states[index] ? { state: states[index], checked_at: index === 4 ? "SYNTHETIC_TIME" : CHECKED, label: "SYNTHETIC_LABEL", policy_version: "dual-source-coverage-2", current_policy: true, quality_state: states[index] === "ready" ? "complete" : "insufficient" } : undefined,
+            analysis_summary: states[index] ? { state: states[index], checked_at: index === 4 ? "SYNTHETIC_TIME" : CHECKED, label: "SYNTHETIC_LABEL", policy_version: "dual-source-coverage-3", current_policy: true, quality_state: states[index] === "ready" ? "complete" : "insufficient" } : undefined,
         }));
         await route.fulfill({ json: body });
     });
@@ -351,7 +351,7 @@ test("historical checks keep their old policy and never grant current permission
         const response = await route.fetch();
         const body = await response.json();
         const summaries = [
-            { state: "ready", quality_state: "with_gaps", policy_version: "dual-source-coverage-2", current_policy: true },
+            { state: "ready", quality_state: "with_gaps", policy_version: "dual-source-coverage-3", current_policy: true },
             { state: "waiting_data", quality_state: null, policy_version: "dual-source-strict-1", current_policy: false },
             { state: "ready", quality_state: null, policy_version: "dual-source-strict-1", current_policy: false },
             { state: "ready" },
@@ -390,7 +390,7 @@ test("unreadable history checks show an isolated error and recover without repla
             state: unavailable && index === 0 ? "not_evaluated" : "ready",
             checked_at: unavailable && index === 0 ? null : CHECKED,
             scope: "last_saved_check", unavailable: unavailable && index < 2,
-            policy_version: "dual-source-coverage-2", current_policy: true, quality_state: "with_gaps",
+            policy_version: "dual-source-coverage-3", current_policy: true, quality_state: "with_gaps",
             error: "SYNTHETIC_PRIVATE_STORAGE_ERROR",
         } }));
         await route.fulfill({ json: body });

@@ -327,7 +327,7 @@ def seed_environment(directory: Path):
             "anchor_id": identity,
             "monotonic_ms": mono,
             "utc_at": stamp.isoformat().replace("+00:00", "Z"),
-            "source": "host_usb",
+            "source": "ntp",
             "uncertainty_ms": None,
             "quality": [],
         }
@@ -357,7 +357,15 @@ def seed_environment(directory: Path):
                 "incomplete": False,
             }
             for cursor in range(0, len(rows), 25):
-                put(boot, rows[cursor : cursor + 25], [anchor(begin)] if cursor == 0 else [])
+                anchors = (
+                    [
+                        anchor(begin + timedelta(hours=h), identity=str(h), mono=h * 3600000)
+                        for h in range(4)
+                    ]
+                    if cursor == 0
+                    else []
+                )
+                put(boot, rows[cursor : cursor + 25], anchors)
             put(boot, [event], [])
             snapshot = copy.deepcopy(template["device_status"])
             snapshot.update(monotonic_ms=230 * 60000, queued_records=12)

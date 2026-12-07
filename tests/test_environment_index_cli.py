@@ -17,7 +17,8 @@ def test_explicit_index_command_passes_rebuild_flag(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(sys, "argv", argv)
     calls = []
 
-    def prepare(settings, force=False):
+    def prepare(settings, force=False, fixed_offset=False):
+        assert not fixed_offset
         calls.append(force)
         return {"status": "ready"}
 

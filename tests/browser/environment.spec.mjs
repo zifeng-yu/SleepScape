@@ -112,7 +112,7 @@ test("all four environment tracks and peak selection survive URL reload without 
     await expect(peak).toHaveCount(1);
     await expect(peak).toHaveAttribute("data-series-count", "2");
     await expect(peak.first()).toBeChecked();
-    expect(new URL(page.url()).searchParams.get("visible")).toContain("illuminance_lux:minute_mean:");
+    expect(new URL(page.url()).searchParams.get("visible").split(",")).toContain("illuminance_lux:minute_mean");
     expect(page.url()).not.toContain("unknown_metric");
     await page.reload();
     await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
@@ -212,15 +212,41 @@ for (const state of ["index_not_initialized", "unavailable"]) {
         await expect(page.locator("#environment-panel")).toHaveAttribute("data-state", state);
         await expect(page.locator(".metric-card")).toHaveCount(4);
         await expect(page.locator('#timeline-legend label[data-source="garmin"]')).toHaveCount(4);
+        const temperature = page.locator('#timeline-legend label[data-metric="temperature_c"] input');
+        await expect(temperature).toHaveAttribute("data-series-count", "0");
+        await temperature.uncheck();
         await expect(page.locator("#environment-panel")).toContainText(
             state === "index_not_initialized" ? "刷新不会修改数据库" : "Garmin观测继续显示",
         );
         await page.unroute(`**/nights/${NIGHT}/timeline?**`);
         await page.getByRole("button", { name: "重新读取本地数据" }).click();
         await expect(page.locator("#environment-panel")).toHaveAttribute("data-state", "available");
+        await expect(temperature).toHaveAttribute("data-series-count", "2");
+        await expect(temperature).not.toBeChecked();
         expect(mutations).toEqual([]);
     });
 }
+
+test("empty, mapped and empty again preserve the same metric switch and no stale event", async ({ page }) => {
+    let missing = true;
+    await page.route(`**/nights/${NIGHT}/timeline?**`, (route) => missing
+        ? route.fulfill({status: 404, json: {detail: "no_window"}}) : route.continue());
+    await page.goto(NIGHT_URL);
+    await expect(page.locator("#demo-label")).toHaveText("演示数据");
+    const checkbox = page.locator('#timeline-legend label[data-metric="illuminance_lux"] input');
+    await expect(checkbox).toHaveAttribute("data-series-count", "0");
+    await checkbox.check();
+    missing = false;
+    await page.reload();
+    await expect(checkbox).toHaveAttribute("data-series-count", "2");
+    await expect(checkbox).toBeChecked();
+    missing = true;
+    await page.getByRole("button", {name: "重新读取本地数据"}).click();
+    await expect(checkbox).toHaveAttribute("data-series-count", "0");
+    await expect(checkbox).toBeChecked();
+    await expect(page.locator("#series-resolution")).toHaveCount(0);
+    await expect(page.locator("#environment-panel")).toHaveAttribute("data-state", "no_window");
+});
 
 test("metric registry failure preserves cards and successful refresh restores tracks", async ({ page }) => {
     await page.route("**/api/v1/metrics", (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));

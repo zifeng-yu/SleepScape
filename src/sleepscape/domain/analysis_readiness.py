@@ -9,11 +9,14 @@ import math
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, MAX_WINDOW_US
 from sleepscape.domain.environment_time import summarize_intervals
 from sleepscape.domain.sleep_window import SLEEP_CONFLICTS, sleep_window, utc_instant
 
-POLICY_VERSION = "dual-source-coverage-2"
-READABLE_COVERAGE_POLICIES = frozenset({"dual-source-coverage-1", POLICY_VERSION})
+POLICY_VERSION = "dual-source-coverage-3"
+READABLE_COVERAGE_POLICIES = frozenset(
+    {"dual-source-coverage-1", "dual-source-coverage-2", POLICY_VERSION}
+)
 MIN_CHANNEL_COVERAGE = 0.99
 MAX_AFFECTED_SPAN_SECONDS = 300
 MAX_LIGHT_BUS_LOST_SAMPLES = 2
@@ -494,17 +497,25 @@ class _Evaluation:
                 "conflict",
                 expected="known_time",
             )
+        segmented = environment.get("time_mapping_algorithm") == ALGORITHM
         usable, grid = [], {}
         for left, right, row in sorted(rows, key=lambda item: item[:2]):
             state = self.time_state(row)
             boot = row.get("boot_ref")
-            phase = left % _MINUTE
+            mono = row.get("mono_start_ms")
+            if segmented and type(mono) is not int:
+                state = "unknown"
+            phase = (mono * 1000 if segmented and type(mono) is int else left) % _MINUTE
             if not isinstance(boot, str) or not boot:
                 state = "unknown"
             if boot in grid and grid[boot] != phase:
                 state = "grid_mismatch"
             grid.setdefault(boot, phase)
-            if right - left != _MINUTE or row.get("duration_ms") != 60000:
+            if (
+                not (2 * _MINUTE - MAX_WINDOW_US <= right - left <= MAX_WINDOW_US)
+                if segmented
+                else right - left != _MINUTE
+            ) or row.get("duration_ms") != 60000:
                 state = "invalid"
             if state != "available":
                 self.gap(
@@ -542,7 +553,24 @@ class _Evaluation:
             and len({row["boot_ref"] for _, _, row in usable}) == 1
             and not coverage["overlap_us"]
         )
-        if count_exact:
+        if segmented and count_exact:
+            # Sleep edges outside the supported record range have no known device grid.
+            mono = [r["mono_start_ms"] for _, _, r in usable]
+            ordered = all(b >= a + 60000 for a, b in zip(mono, mono[1:], strict=False))
+            continuous_grid = all(
+                (b[0] == a[1]) == (mb == ma + 60000)
+                for a, b, ma, mb in zip(usable, usable[1:], mono, mono[1:], strict=False)
+            )
+            supported = all(row.get("clock_gap_verified") is not False for _, _, row in usable)
+            count_exact = (
+                supported
+                and ordered
+                and continuous_grid
+                and usable[0][0] <= start
+                and usable[-1][1] >= end
+            )
+            expected = (mono[-1] - mono[0]) // 60000 + 1 if count_exact else None
+        elif count_exact:
             origin = usable[0][0]
             expected = -((origin - end) // _MINUTE) - ((start - origin) // _MINUTE)
         elif usable and not gaps and not coverage["overlap_us"]:
@@ -551,16 +579,31 @@ class _Evaluation:
             expected = None
         if not valid_source:
             expected, count_exact = None, False
-        lower = sum(math.ceil(interval["seconds"] / 60) for interval in gaps)
+        lower = sum(
+            (end_us - start_us + MAX_WINDOW_US - 1) // MAX_WINDOW_US
+            for start_us, end_us in coverage["gaps"]
+        )
         if not count_exact:
             self.limitations.add("environment_count_lower_bound")
         global_time = _mapping(environment.get("global_time_state"))
-        if gaps and any(
-            _number(global_time.get(key)) and global_time[key] > 0
-            for key in (
-                "unknown_record_count",
-                "conflict_record_count",
-                "stale_source_record_count",
+        if gaps and segmented and environment.get("window_clock_conflict") is True:
+            self.gap(
+                "time_conflict",
+                "environment",
+                "environment.time",
+                "conflict",
+                expected="known_time",
+            )
+        if (
+            gaps
+            and (not segmented or environment.get("window_clock_conflict") is None)
+            and any(
+                _number(global_time.get(key)) and global_time[key] > 0
+                for key in (
+                    "unknown_record_count",
+                    "conflict_record_count",
+                    "stale_source_record_count",
+                )
             )
         ):
             self.limitations.add("unknown_environment_time_possible")
@@ -652,6 +695,7 @@ class _Evaluation:
         if row.get("time_quality") == "conflict" or flags & {
             "anchor_conflict",
             "whole_boot_conflict",
+            BYPASS,
         }:
             return "conflict"
         if (

@@ -68,6 +68,9 @@ def main() -> None:
     command.add_argument("--device-id", required=True)
     commands.add_parser("environment-status", help="只读检查环境接收状态，不联网、不建库")
     index = commands.add_parser("environment-index", help="显式建立或更新环境UTC派生索引")
+    index.add_argument(
+        "--fixed-offset", action="store_true", help="与 --rebuild 一起按当前事实回退固定偏移索引"
+    )
     index.add_argument("--rebuild", action="store_true", help="先核验备份，再强制重建派生索引")
     commands.add_parser("environment-index-verify", help="只读源库，在临时副本验证环境时间索引重放")
     daily = commands.add_parser("daily-run", help="执行上海当日有界采集、检查及已启用的模型分析")
@@ -299,7 +302,9 @@ def main() -> None:
                 )
 
                 result = (
-                    prepare_environment_index(settings, force=args.rebuild)
+                    prepare_environment_index(
+                        settings, force=args.rebuild, fixed_offset=args.fixed_offset
+                    )
                     if args.command == "environment-index"
                     else verify_environment_index(settings)
                 )

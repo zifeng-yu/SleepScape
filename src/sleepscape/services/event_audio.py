@@ -5,11 +5,14 @@ import math
 import struct
 import time
 import wave
+from bisect import bisect_left, bisect_right
 from datetime import date, datetime
 
-from sleepscape.domain.environment_time import utc_to_us
+from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, project
+from sleepscape.domain.environment_time import TIME_MAPPING_ALGORITHM, utc_to_us
 from sleepscape.services.views import DashboardService
 from sleepscape.storage import event_audio as clips
+from sleepscape.storage.environment_segments import read_segments
 from sleepscape.storage.reader import DashboardReader
 
 
@@ -34,10 +37,12 @@ def _bounds(db, clip, window):
     if capture + clips.MAX_SAMPLES * 125 + 2_000_000 < window[0] or capture - 2_000_000 > window[1]:
         return (0, 0)
     row = db.execute(
-        """SELECT t.utc_start_us, r.mono_start_ms, r.mono_end_ms, t.time_uncertainty_ms
+        """SELECT t.utc_start_us, r.mono_start_ms, r.mono_end_ms, t.time_uncertainty_ms,
+                  s.algorithm,t.utc_end_us
            FROM environment_time_index t JOIN environment_records r
              USING(device_id,boot_id,record_type,seq)
-           JOIN environment_index_boots b USING(device_id,boot_id)
+            JOIN environment_index_boots b USING(device_id,boot_id)
+            CROSS JOIN environment_index_schema s
            WHERE t.device_id=? AND t.boot_id=? AND t.record_type='event' AND t.seq=?
              AND b.source_revision=b.indexed_revision
              AND b.anchor_revision=b.indexed_anchor_revision
@@ -48,15 +53,47 @@ def _bounds(db, clip, window):
     if row is None:
         return None
     mono = clip["mono"]
-    utc = row[0] + (mono - row[1]) * 1000
+    lo = max(clip["offset"], -(-(row[1] - mono) * 1000 // 125))
+    hi = min(clip["offset"] + clip["size"], (row[2] - mono) * 1000 // 125)
+    if hi <= lo:
+        return (0, 0)
+    if row[4] == ALGORITHM:
+        segs = read_segments(db, (clip["device"], clip["boot"]), min(mono, row[1]), row[2])
+        event = project(segs, row[1] * 1000, row[2] * 1000)
+        interval = project(segs, min(mono, row[1]) * 1000, row[2] * 1000)
+        if (
+            (event.left, event.right) != (row[0], row[5])
+            or interval.state != "estimated"
+            or BYPASS in interval.flags
+        ):
+            return None
+
+        def at(i):
+            t = mono * 1000 + i * 125
+            return next(
+                s.at(t)
+                for s in segs
+                if s.utc is not None
+                and (s.start * 1000 <= t < s.end * 1000 or t == s.end * 1000 == row[2] * 1000)
+            )
+    elif row[4] == TIME_MAPPING_ALGORITHM:
+
+        def at(i):
+            return row[0] + (mono - row[1]) * 1000 + i * 125
+    else:
+        return None
+
+    utc = at(0)
     # Device capture clock and independently indexed NTP anchor must agree.
     error = abs(utc - clip["capture"] * 1000)
     if error > 2_000_000:
         return (0, 0)
     margin = max(error, math.ceil((row[3] or 0) * 1000), 250_000)
-    start = max((row[1] - mono) * 1000, window[0] + margin - utc)
-    end = min((row[2] - mono) * 1000, window[1] - margin - utc)
-    return max(clip["offset"], -(-start // 125)), min(clip["offset"] + clip["size"], end // 125)
+    edges = range(lo, hi + 1)
+    return (
+        lo + bisect_left(edges, window[0] + margin, key=at),
+        lo + bisect_right(edges, window[1] - margin, key=at) - 1,
+    )
 
 
 _FIELDS = "ref,device,boot,seq,mono,capture,day,offset,published,length(samples) AS size"

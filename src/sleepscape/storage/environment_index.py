@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sleepscape.domain.environment import TimeAnchor, canonical_json
+from sleepscape.domain.environment_clock import ALGORITHM, clock_segments
 from sleepscape.domain.environment_integrity import validate_environment_row
 from sleepscape.domain.environment_time import (
     MAX_UTC_US,
@@ -22,6 +23,7 @@ from sleepscape.domain.environment_time import (
     build_time_mapper,
     utc_to_us,
 )
+from sleepscape.storage import environment_segments as segments
 from sleepscape.storage.environment import EnvironmentError, _connect
 from sleepscape.storage.repository import secure_database_files
 
@@ -30,7 +32,7 @@ INDEX_TABLES = (
     "environment_index_boots",
     "environment_time_index",
 )
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 _SCHEMA = """
 CREATE TABLE environment_index_schema (
  version INTEGER PRIMARY KEY, algorithm TEXT NOT NULL, created_at TEXT NOT NULL
@@ -105,14 +107,35 @@ def index_available(connection: sqlite3.Connection) -> bool:
         )
     }
     if not present:
+        if connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name=?", (segments.TABLE,)
+        ).fetchone():
+            raise EnvironmentError("environment_index_schema_incomplete")
         return False
     if present != set(INDEX_TABLES):
         raise EnvironmentError("environment_index_schema_incomplete")
     versions = connection.execute(
         "SELECT version,algorithm FROM environment_index_schema"
     ).fetchall()
-    if [tuple(row) for row in versions] != [(INDEX_VERSION, TIME_MAPPING_ALGORITHM)]:
+    segmented = (
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (segments.TABLE,)
+        ).fetchone()
+        is not None
+    )
+    expected = (INDEX_VERSION, ALGORITHM) if segmented else (1, TIME_MAPPING_ALGORITHM)
+    if [tuple(row) for row in versions] != [expected]:
         raise EnvironmentError("environment_index_schema_unsupported")
+    if (
+        segmented
+        and connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='environment_clock_conflict' "
+            "AND tbl_name=?",
+            (segments.TABLE,),
+        ).fetchone()
+        is None
+    ):
+        raise EnvironmentError("environment_index_schema_incomplete")
     triggers = {
         row[0]
         for row in connection.execute(
@@ -132,8 +155,11 @@ def migrate_index(data_dir: Path) -> dict:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 if index_available(connection):
+                    version = connection.execute(
+                        "SELECT version FROM environment_index_schema"
+                    ).fetchone()[0]
                     connection.commit()
-                    return {"status": "already_initialized", "schema_version": INDEX_VERSION}
+                    return {"status": "already_initialized", "schema_version": version}
                 for statement in _SCHEMA.split(";"):
                     if statement.strip():
                         connection.execute(statement)
@@ -167,8 +193,10 @@ def migrate_index(data_dir: Path) -> dict:
                 )
                 connection.execute(
                     "INSERT INTO environment_index_schema VALUES(?,?,?)",
-                    (INDEX_VERSION, TIME_MAPPING_ALGORITHM, _now()),
+                    (INDEX_VERSION, ALGORITHM, _now()),
                 )
+                connection.execute(segments.SCHEMA)
+                connection.execute(segments.CONFLICT_INDEX)
                 connection.commit()
             except Exception:
                 connection.rollback()
@@ -181,17 +209,14 @@ def migrate_index(data_dir: Path) -> dict:
         raise EnvironmentError("environment_index_migration_failed") from None
 
 
-def _build_mapper(connection, device_id: str, boot_id: str) -> BootTimeMapper:
-    def anchors():
-        cursor = connection.execute(
-            "SELECT * FROM environment_time_anchors WHERE device_id=? AND boot_id=?",
-            (device_id, boot_id),
-        )
-        for row in _rows(cursor):
-            validate_environment_row("environment_time_anchors", row)
-            yield TimeAnchor.model_validate_json(row["payload_json"])
-
-    return build_time_mapper(anchors())
+def _anchors(connection, device_id, boot_id):
+    cursor = connection.execute(
+        "SELECT * FROM environment_time_anchors WHERE device_id=? AND boot_id=?",
+        (device_id, boot_id),
+    )
+    for row in _rows(cursor):
+        validate_environment_row("environment_time_anchors", row)
+        yield TimeAnchor.model_validate_json(row["payload_json"])
 
 
 def _insert_projection(connection, mapper, version, where, parameters) -> None:
@@ -259,13 +284,26 @@ def refresh_boot(
         return {"changed": False, "record_count": boot["record_count"]}
     try:
         if (
+            connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[0]
+            == ALGORITHM
+        ):
+            segments.refresh(
+                connection,
+                boot,
+                lambda: _anchors(connection, device_id, boot_id),
+                new_records,
+                accepted_count,
+                force,
+            )
+            return {"changed": True, "record_count": boot["record_count"]}
+        if (
             not force
             and boot["mapping_json"] is not None
             and boot["anchor_revision"] == boot["indexed_anchor_revision"]
         ):
             mapper = BootTimeMapper.from_dict(json.loads(boot["mapping_json"]))
         else:
-            mapper = _build_mapper(connection, device_id, boot_id)
+            mapper = build_time_mapper(_anchors(connection, device_id, boot_id))
         mapping_json = canonical_json(mapper.to_dict())
         replace_all = force or mapping_json != boot["mapping_json"]
         mapping_version = boot["mapping_version"] + int(replace_all)
@@ -348,11 +386,14 @@ def rebuild_index(data_dir: Path, *, force: bool = False) -> dict:
                 "COALESCE(SUM(unknown_count),0),COALESCE(SUM(conflict_count),0),"
                 "COALESCE(SUM(source_revision>indexed_revision),0) FROM environment_index_boots"
             ).fetchone()
+            version, algorithm = connection.execute(
+                "SELECT version,algorithm FROM environment_index_schema"
+            ).fetchone()
         secure_database_files(data_dir)
         return {
             "status": "ready" if counts[4] == 0 else "pending",
-            "schema_version": INDEX_VERSION,
-            "mapping_algorithm": TIME_MAPPING_ALGORITHM,
+            "schema_version": version,
+            "mapping_algorithm": algorithm,
             "rebuilt_boots": processed,
             "boot_count": counts[0],
             "record_count": counts[1],
@@ -366,11 +407,132 @@ def rebuild_index(data_dir: Path, *, force: bool = False) -> dict:
         raise EnvironmentError("environment_index_rebuild_failed") from None
 
 
+def switch_algorithm(data_dir: Path, target: str) -> dict | None:
+    """Build connection-private staging tables, then publish with one WAL commit.
+
+    Staging shadows only the derived tables. Facts continue to be ingested in main.
+    Before cutover refresh new/changed boots under the same lock as the edition switch.
+    """
+    if target not in {ALGORITHM, TIME_MAPPING_ALGORITHM}:
+        raise EnvironmentError("environment_index_schema_unsupported")
+    with closing(_connect(data_dir, writable=True)) as db:
+        if not index_available(db):
+            raise EnvironmentError("environment_index_not_initialized")
+        old = db.execute("SELECT algorithm FROM main.environment_index_schema").fetchone()[0]
+        if old == target:
+            return
+        db.execute("PRAGMA temp_store=FILE")
+        for name in INDEX_TABLES:
+            db.execute(f"CREATE TEMP TABLE {name} AS SELECT * FROM main.{name} WHERE 0")
+        db.execute(
+            "CREATE UNIQUE INDEX temp.stage_boot ON environment_index_boots(device_id,boot_id)"
+        )
+        db.execute(
+            "CREATE UNIQUE INDEX temp.stage_record "
+            "ON environment_time_index(device_id,boot_id,record_type,seq)"
+        )
+        db.execute(
+            "CREATE INDEX temp.stage_quality "
+            "ON environment_time_index(device_id,boot_id,time_quality)"
+        )
+        db.execute(segments.SCHEMA.replace("CREATE TABLE", "CREATE TEMP TABLE"))
+        db.execute(
+            "INSERT INTO temp.environment_index_schema VALUES(?,?,?)",
+            (INDEX_VERSION if target == ALGORITHM else 1, target, _now()),
+        )
+        db.commit()
+
+        def stage(key):
+            prior = db.execute(
+                "SELECT indexed_revision FROM temp.environment_index_boots "
+                "WHERE device_id=? AND boot_id=?",
+                key,
+            ).fetchone()
+            db.execute(
+                """INSERT INTO temp.environment_index_boots
+                        SELECT * FROM main.environment_index_boots
+                        WHERE device_id=? AND boot_id=? ON CONFLICT(device_id,boot_id) DO UPDATE SET
+                        source_revision=excluded.source_revision,
+                        anchor_revision=excluded.anchor_revision,
+                        record_count=excluded.record_count""",
+                key,
+            )
+            if prior is None:
+                refresh_boot(db, *key, force=True)
+            else:
+                missing = db.execute(
+                    """SELECT r.record_type,r.seq FROM environment_records r
+                    WHERE r.device_id=? AND r.boot_id=? AND NOT EXISTS (
+                    SELECT 1 FROM temp.environment_time_index i
+                    WHERE (i.device_id,i.boot_id,i.record_type,i.seq)=
+                          (r.device_id,r.boot_id,r.record_type,r.seq))""",
+                    key,
+                ).fetchall()
+                revision = db.execute(
+                    "SELECT source_revision FROM main.environment_index_boots "
+                    "WHERE device_id=? AND boot_id=?",
+                    key,
+                ).fetchone()[0]
+                refresh_boot(db, *key, new_records=missing, accepted_count=revision - prior[0])
+
+        keys = db.execute("SELECT device_id,boot_id FROM main.environment_index_boots").fetchall()
+        for key in keys:
+            with db:
+                db.execute("BEGIN")
+                stage(tuple(key))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if (
+                db.execute("SELECT algorithm FROM main.environment_index_schema").fetchone()[0]
+                != old
+            ):
+                raise EnvironmentError("environment_index_concurrent_switch")
+            dirty = db.execute("""SELECT b.device_id,b.boot_id FROM main.environment_index_boots b
+                LEFT JOIN temp.environment_index_boots s USING(device_id,boot_id)
+                WHERE s.indexed_revision IS NULL
+                   OR s.indexed_revision!=b.source_revision""").fetchall()
+            for key in dirty:
+                stage(tuple(key))
+            comparison = db.execute("""SELECT count(*),
+                count(*) FILTER (WHERE old.utc_start_us IS NULL AND new.utc_start_us IS NOT NULL),
+                count(*) FILTER (WHERE old.utc_start_us IS NOT NULL AND new.utc_start_us IS NULL),
+                count(*) FILTER (WHERE old.utc_start_us IS NOT NULL AND new.utc_start_us IS NOT NULL
+                  AND (old.utc_start_us<>new.utc_start_us OR old.utc_end_us<>new.utc_end_us))
+                FROM main.environment_time_index old JOIN temp.environment_time_index new
+                USING(device_id,boot_id,record_type,seq)""").fetchone()
+            if old == ALGORITHM:
+                db.execute(f"DROP TABLE main.{segments.TABLE}")
+            db.execute("DELETE FROM main.environment_time_index")
+            db.execute("DELETE FROM main.environment_index_boots")
+            db.execute("DELETE FROM main.environment_index_schema")
+            for name in INDEX_TABLES:
+                db.execute(f"INSERT INTO main.{name} SELECT * FROM temp.{name}")
+            if target == ALGORITHM:
+                db.execute(
+                    segments.SCHEMA.replace(
+                        f"TABLE {segments.TABLE}", f"TABLE main.{segments.TABLE}"
+                    )
+                )
+                db.execute(f"INSERT INTO main.{segments.TABLE} SELECT * FROM temp.{segments.TABLE}")
+                db.execute(
+                    segments.CONFLICT_INDEX.replace("INDEX environment_", "INDEX main.environment_")
+                )
+        return dict(
+            zip(
+                ("compared_records", "gained_utc", "lost_utc", "moved_utc"), comparison, strict=True
+            )
+        )
+
+
 def validate_index(connection: sqlite3.Connection) -> None:
     """Backup/audit validation; no writes, also accepts safely marked pending boots."""
     try:
         if not index_available(connection):
             return
+        local = (
+            connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[0]
+            == ALGORITHM
+        )
         for boot in _rows(connection.execute("SELECT * FROM environment_index_boots")):
             key = boot["device_id"], boot["boot_id"]
             raw_counts = [
@@ -386,6 +548,44 @@ def validate_index(connection: sqlite3.Connection) -> None:
             ):
                 raise ValueError
             clean = boot["source_revision"] == boot["indexed_revision"]
+            if clean and boot["indexed_anchor_revision"] != boot["anchor_revision"]:
+                raise ValueError
+            if local:
+                stored = segments.read_segments(connection, key)
+                if clean and (
+                    boot["mapping_json"] != "{}"
+                    or stored != clock_segments(_anchors(connection, *key))
+                ):
+                    raise ValueError
+                rows = connection.execute(
+                    "SELECT device_id,boot_id,record_type,seq,profile_id,"
+                    "mono_start_ms,mono_end_ms FROM environment_records "
+                    "WHERE device_id=? AND boot_id=? ORDER BY record_type,seq",
+                    key,
+                )
+                indexed = iter(
+                    connection.execute(
+                        "SELECT * FROM environment_time_index WHERE device_id=? "
+                        "AND boot_id=? ORDER BY record_type,seq",
+                        key,
+                    )
+                )
+                item = next(indexed, None)
+                counts = {"unknown": 0, "conflict": 0}
+                for projected in segments.projections(rows, stored, boot["mapping_version"]):
+                    if not clean and (item is None or tuple(item)[2:4] != projected[2:4]):
+                        continue
+                    if item is None or tuple(item) != projected:
+                        raise ValueError
+                    if item[7] in counts:
+                        counts[item[7]] += 1
+                    item = next(indexed, None)
+                if item is not None or (counts["unknown"], counts["conflict"]) != (
+                    boot["unknown_count"],
+                    boot["conflict_count"],
+                ):
+                    raise ValueError
+                continue
             mapper = (
                 BootTimeMapper.from_dict(json.loads(boot["mapping_json"]))
                 if boot["mapping_json"] is not None
@@ -393,8 +593,10 @@ def validate_index(connection: sqlite3.Connection) -> None:
             )
             if clean and (
                 mapper is None
-                or mapper != _build_mapper(connection, *key)
-                or boot["indexed_anchor_revision"] != boot["anchor_revision"]
+                or all(
+                    mapper != build_time_mapper(_anchors(connection, *key), tolerance)
+                    for tolerance in (3000, 2000)
+                )
             ):
                 raise ValueError
             indexed = unknown = conflicts = 0

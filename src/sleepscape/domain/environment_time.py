@@ -1,10 +1,10 @@
-"""Pure, conservative UTC mapping for observations from one device boot.
+"""UTC arithmetic and fixed-offset compatibility for existing indexes and restores.
 
 The caller groups anchors by device and boot before building a mapper. A mapper
 holds one fixed offset, so adjacent monotonic windows remain adjacent even when
 different anchors are nearer to them. Rebuild it when the boot's evidence changes.
 
-The two-second conflict tolerance is an engineering jump detector, not an accuracy
+The conflict tolerance is an engineering jump detector, not an accuracy
 claim. A conflict rejects the whole boot until a more selective, independently
 validated mapping is available. No oscillator drift model has been validated, so
 even NTP-based intervals are estimates with unknown total uncertainty.
@@ -224,7 +224,9 @@ def _snapshot(anchor: TimeAnchor) -> _Anchor:
         raise ValueError("invalid_time_anchor") from None
 
 
-def build_time_mapper(anchors: Sequence[TimeAnchor]) -> BootTimeMapper:
+def build_time_mapper(
+    anchors: Sequence[TimeAnchor], tolerance_ms: int = ANCHOR_CONFLICT_TOLERANCE_MS
+) -> BootTimeMapper:
     """Build an O(1)-size summary in one pass over a single boot's anchors.
 
     A pair conflicts when its offsets differ by more than the engineering
@@ -265,7 +267,7 @@ def build_time_mapper(anchors: Sequence[TimeAnchor]) -> BootTimeMapper:
     if reference is None:
         return BootTimeMapper(None, "unknown", (), (*quality, "no_usable_time_anchor"))
     assert greatest_lower is not None and least_upper is not None
-    if greatest_lower[0] > least_upper[0] + ANCHOR_CONFLICT_TOLERANCE_MS * 1000:
+    if greatest_lower[0] > least_upper[0] + tolerance_ms * 1000:
         witnesses = sorted((greatest_lower[1], least_upper[1]), key=lambda item: item.order)
         anchor_ids = tuple(dict.fromkeys([reference.anchor_id, *(a.anchor_id for a in witnesses)]))
         return BootTimeMapper(

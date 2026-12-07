@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment import environment_ref as _ref
+from sleepscape.domain.environment_clock import BYPASS
 from sleepscape.domain.environment_time import (
     TIME_MAPPING_QUALITY_CODES,
     summarize_intervals,
@@ -103,7 +104,11 @@ def _record(row: dict, algorithm: str) -> dict:
         "time_mapping_algorithm": algorithm,
         "time_mapping_version": row["mapping_version"],
         "time_index_revision": row["time_index_revision"],
-        "time_flags": [flag for flag in row["time_flags"] if flag in TIME_MAPPING_QUALITY_CODES],
+        "time_flags": [
+            flag
+            for flag in row["time_flags"]
+            if flag in TIME_MAPPING_QUALITY_CODES or flag == BYPASS
+        ],
         "quality": value["quality"],
         "received_at": row["received_at"],
     }
@@ -163,6 +168,7 @@ class EnvironmentViewService:
         *,
         limit: int = 10000,
         reader: EnvironmentReader | None = None,
+        include_monotonic: bool = False,
     ) -> dict:
         if reader is None:
             with EnvironmentReader(self.settings.data_dir) as local:
@@ -189,7 +195,21 @@ class EnvironmentViewService:
         return {
             "state": stored["state"],
             **_window(start_us, end_us),
-            "records": [_record(row, stored["algorithm"]) for row in rows],
+            "window_clock_conflict": stored.get("window_clock_conflict"),
+            "records": [
+                _record(row, stored["algorithm"])
+                | (
+                    {"clock_gap_verified": row["clock_gap_verified"]}
+                    if reader is not None and "clock_gap_verified" in row
+                    else {}
+                )
+                | (
+                    {"mono_start_ms": row["mono_start_ms"]}
+                    if reader is not None or include_monotonic
+                    else {}
+                )
+                for row in rows
+            ],
             "sources": list(sources.values()),
             "segments": segments,
             "truncated": stored["truncated"],

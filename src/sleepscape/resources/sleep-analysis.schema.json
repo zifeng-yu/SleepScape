@@ -254,6 +254,7 @@
         "end_at": {"type": "string", "format": "date-time"},
         "profile_segment": {"type": "string", "pattern": "^segment-[0-9]{1,3}$"},
         "active_seconds": {"type": "number", "minimum": 0, "maximum": 86400},
+        "device_duration_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
         "max_1s_rms_dbfs": {"type": "number", "minimum": -200, "maximum": 0},
         "merged": {"type": "boolean"},
         "incomplete": {"type": "boolean"}
@@ -317,7 +318,7 @@
             "warning_interval_scope"
           ],
           "properties": {
-            "policy_version": {"enum": ["dual-source-coverage-1", "dual-source-coverage-2"]},
+            "policy_version": {"enum": ["dual-source-coverage-1", "dual-source-coverage-2", "dual-source-coverage-3"]},
             "policy": {"$ref": "#/$defs/coveragePolicy"},
             "quality_state": {"enum": ["complete", "with_gaps"]},
             "garmin_core_complete": {"const": true},

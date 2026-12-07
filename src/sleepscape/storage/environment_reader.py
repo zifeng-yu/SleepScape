@@ -8,9 +8,11 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from sleepscape.domain.environment import DeviceStatus, MeasurementProfile, Record
+from sleepscape.domain.environment_clock import ALGORITHM, BYPASS, MAX_WINDOW_US, project
 from sleepscape.domain.environment_time import utc_to_us
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, EnvironmentError
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available
+from sleepscape.storage.environment_segments import read_segments, window_conflict
 from sleepscape.storage.reader import StorageReadError, validate_window
 
 _RECORD = TypeAdapter(Record)
@@ -78,7 +80,7 @@ class EnvironmentReader:
             }
             present = tables & set(ENVIRONMENT_TABLES)
             if not present:
-                if tables & set(INDEX_TABLES):
+                if tables & {*INDEX_TABLES, "environment_clock_segments"}:
                     raise StorageReadError("environment_schema_incomplete")
                 return self
             if present != set(ENVIRONMENT_TABLES):
@@ -160,7 +162,11 @@ class EnvironmentReader:
         }
         if self.state != "available":
             return result
-        values: tuple = (instant_us(start) - 60_000_000, instant_us(end), instant_us(start))
+        if self.algorithm == ALGORITHM:
+            result["window_clock_conflict"] = window_conflict(
+                self.connection, instant_us(start), instant_us(end)
+            )
+        values: tuple = (instant_us(start) - MAX_WINDOW_US, instant_us(end), instant_us(start))
         sql = WINDOW_SQL
         if device_id is not None:
             sql = (
@@ -176,6 +182,8 @@ class EnvironmentReader:
         result["truncated"] = len(rows) > limit
         profiles: dict[tuple[str, str], dict] = {}
         try:
+            clocks = {}
+            last_minute = {}
             for row in rows[:limit]:
                 item = dict(row)
                 key = (item["device_id"], item["profile_id"])
@@ -186,14 +194,50 @@ class EnvironmentReader:
                     )
                 item["profile"] = profiles[key]
                 record = _RECORD.validate_json(item.pop("payload_json"))
+                if self.algorithm == ALGORITHM:
+                    boot = (item["device_id"], item["boot_id"])
+                    left, right = record.mono_start_ms, record.mono_end_ms
+                    cached = clocks.get(boot)
+                    if cached is None or left < cached[0] or right > cached[1]:
+                        until = right + 3_600_000
+                        cached = (left, until, read_segments(self.connection, boot, left, until))
+                        clocks[boot] = cached
+                    mapping = project(cached[2], left * 1000, right * 1000)
+                    if (mapping.left, mapping.right, mapping.state, mapping.ids, mapping.flags) != (
+                        item["utc_start_us"],
+                        item["utc_end_us"],
+                        item["time_quality"],
+                        tuple(_json_list(item["anchor_ids_json"])),
+                        tuple(_json_list(item["quality_json"])),
+                    ):
+                        raise ValueError("environment_index_time_mismatch")
+                    if item["record_type"] == "minute":
+                        prev = last_minute.get(boot)
+                        if prev and left > prev[0]:
+                            gap_ok = False
+                            if left - prev[0] <= 48 * 3600_000:
+                                gap = project(
+                                    read_segments(self.connection, boot, prev[0], left),
+                                    prev[0] * 1000,
+                                    left * 1000,
+                                )
+                                gap_ok = (gap.left, gap.right) == (
+                                    prev[1],
+                                    mapping.left,
+                                ) and BYPASS not in gap.flags
+                            item["clock_gap_verified"] = gap_ok
+                        last_minute[boot] = (right, mapping.right)
+                elif (
+                    item["utc_end_us"] - item["utc_start_us"]
+                    != (record.mono_end_ms - record.mono_start_ms) * 1000
+                ):
+                    raise ValueError("environment_index_time_mismatch")
                 if (
                     record.seq != item["seq"]
                     or record.record_type != item["record_type"]
                     or record.measurement_profile_id != item["profile_id"]
                     or record.mono_start_ms != item["mono_start_ms"]
                     or record.mono_end_ms != item["mono_end_ms"]
-                    or item["utc_end_us"] - item["utc_start_us"]
-                    != (record.mono_end_ms - record.mono_start_ms) * 1000
                     or item["mapping_version"] != item["active_mapping_version"]
                 ):
                     raise ValueError("environment_index_identity_mismatch")
@@ -250,6 +294,17 @@ class EnvironmentReader:
                     or latest["record"]["measurement_profile_id"] != latest["profile_id"]
                 ):
                     raise ValueError
+                if self.algorithm == ALGORITHM:
+                    left, right = (latest["record"][k] for k in ("mono_start_ms", "mono_end_ms"))
+                    clock = read_segments(
+                        self.connection, (device_id, latest["boot_id"]), left, right
+                    )
+                    mapped = project(clock, left * 1000, right * 1000)
+                    if (mapped.left, mapped.right) != (
+                        latest["utc_start_us"],
+                        latest["utc_end_us"],
+                    ):
+                        raise ValueError("environment_index_time_mismatch")
             except (ValueError, TypeError, KeyError):
                 raise StorageReadError("environment_data_invalid") from None
         return latest, "available" if latest else "no_mapped_capture"

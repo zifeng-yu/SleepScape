@@ -101,6 +101,51 @@ def test_expiry_uses_capture_even_without_garmin_and_deletes_at_deadline(tmp_pat
         assert db.execute("SELECT count(*) FROM clips").fetchone()[0] == 0
 
 
+def test_affine_audio_clip_rounds_inward_at_each_sample_boundary(data):
+    from sleepscape.services.event_audio import _bounds
+    from sleepscape.storage.reader import DashboardReader
+
+    settings, batch = data
+    batch["boot_id"] = BOOT
+    batch["time_anchors"][0].update(monotonic_ms=0, utc_at="2026-01-01T00:00:00Z")
+    batch["time_anchors"].append(
+        dict(
+            batch["time_anchors"][0],
+            anchor_id="second",
+            monotonic_ms=120000,
+            utc_at="2026-01-01T00:01:59.976Z",
+        )
+    )
+    from environment_samples import merged_sound_event
+
+    event = merged_sound_event()
+    event.update(seq=1, mono_start_ms=59000, mono_end_ms=60000, active_duration_ms=1000)
+    batch["records"] = [event]
+    environment.ingest(
+        settings.data_dir, batch["device_id"], EnvironmentBatch.model_validate(batch)
+    )
+    clip = dict(
+        device=batch["device_id"],
+        boot=BOOT,
+        seq=1,
+        mono=59000,
+        capture=START * 1000 + 59000,
+        offset=0,
+        size=8000,
+    )
+    origin = START * 1000000
+    window = (origin + 58_800_000, origin + 60_150_000)
+    with DashboardReader(settings.data_dir) as reader:
+        bounds = _bounds(reader.connection, clip, window)
+    times = [origin + (59_000_000 + 125 * i) * 9998 // 10000 for i in range(8001)]
+    safe = [
+        i
+        for i in range(8000)
+        if window[0] + 250000 <= times[i] < times[i + 1] <= window[1] - 250000
+    ]
+    assert bounds == (safe[0], safe[-1] + 1)
+
+
 def test_native_firmware_encodes_one_contiguous_clip_per_minute(tmp_path):
     import subprocess
     from pathlib import Path

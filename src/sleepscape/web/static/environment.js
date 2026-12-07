@@ -25,6 +25,7 @@ const QUALITY = {
     clock_drift_unverified: "时钟漂移未经核验", anchor_quality_rejected: "时间锚点质量未通过",
     no_usable_time_anchor: "缺少可用时间锚点", anchor_conflict: "时间锚点冲突",
     whole_boot_conflict: "整个启动周期存在校时冲突", utc_out_of_range: "映射UTC超出有效范围",
+    isolated_anchor_bypassed: "邻近校时点支持估算，中间一次校时与两侧不符",
 };
 const stateLabel = (value) => STATES[value] || "状态未知";
 const ref = (value) => typeof value === "string" && /^(source|boot|device|placement)-[a-f0-9]{24}$/.test(value)
@@ -49,6 +50,8 @@ function environmentPanel(value, time) {
     panel.dataset.state = Object.hasOwn(STATES, data.state) ? data.state : "unavailable";
     panel.setAttribute("aria-label", "环境观测与时间质量");
     add(panel, el("h3", "", "环境观测"), el("p", "environment-state", stateLabel(data.state)));
+    if (data.window_clock_conflict === true)
+        panel.append(el("p", "environment-note", "此范围与设备校时冲突区间相交；无法定位的记录保留，曲线留空。"));
     if (data.state === "index_not_initialized")
         panel.append(el("p", "environment-note", "已保存的环境事实尚未建立时间索引。需要显式初始化，刷新不会修改数据库。"));
     else if (data.state === "not_initialized")

@@ -260,6 +260,23 @@ def save_backup():
     )
 
 
+def check_database_compatibility(env):
+    """A code rollback must be able to read all facts and audits retained since deployment."""
+    run(
+        "runuser",
+        "-u",
+        "sleepscape",
+        "--",
+        env / "bin/python",
+        "-B",
+        "-c",
+        "from pathlib import Path; "
+        "from sleepscape.services.backup import _readonly, _validate; "
+        "db=_readonly(Path('data/sleepscape.sqlite3')); "
+        "db.execute('BEGIN'); _validate(db); db.close()",
+    )
+
+
 def install_updater():
     source = APP / "deploy/release.py"
     if source.is_file():
@@ -300,6 +317,7 @@ def deploy(revision, baseline):
     with pause_timers():
         if database.is_file():
             save_backup()
+            check_database_compatibility(candidate)
         try:
             git("checkout", "--quiet", "--detach", "--no-overwrite-ignore", target)
             switch_env(candidate, old_env)

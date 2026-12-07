@@ -181,7 +181,7 @@ const QUALITY_STATE = {
     with_gaps: "可分析，有数据缺口",
     insufficient: "数据不足，暂不可分析",
 };
-const POLICY_VERSION = "dual-source-coverage-2";
+const POLICY_VERSION = "dual-source-coverage-3";
 const GAP_CODE = {
     missing_garmin_core: "必需睡眠数据未满足条件",
     missing_previous_day: "前一日背景数据未满足条件",

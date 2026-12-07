@@ -41,7 +41,7 @@ test("one metric selector controls all boot segments and preserves old per-serie
     await checkbox.check();
     expect(new globalThis.URL(page.url()).searchParams.get("hidden") || "").not.toContain(ids[0]);
     await checkbox.uncheck();
-    for (const id of ids) expect(new globalThis.URL(page.url()).searchParams.get("hidden")).toContain(id);
+    expect(new globalThis.URL(page.url()).searchParams.get("hidden")).toBe("temperature_c:minute_mean");
     await page.reload();
     await expect(checkbox).not.toBeChecked();
     await checkbox.check();
@@ -73,7 +73,7 @@ for (const [metric, seriesType, preference, selected] of [
         await expect(checkbox).toBeChecked({ checked: !selected });
         await checkbox.setChecked(selected);
         const saved = new globalThis.URL(page.url()).searchParams.get(preference);
-        expect(saved.split(",")).toEqual(expectedIDs);
+        expect(saved).toBe(`${metric}:${seriesType}`);
         await page.reload();
         await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
         await expect(checkbox).toHaveAttribute("data-series-count", "64");

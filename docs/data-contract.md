@@ -317,19 +317,28 @@ USB和HTTPS复用同一`EnvironmentBatch`及逐记录ACK合同、原始记录身
 
 ### UTC派生索引与只读查询
 
-当前算法`boot-fixed-offset-1`按`device_id/boot_id`隔离：以单调时间最早的可用锚点为固定偏移参考，时间相同时按锚点ID确定顺序；不逐分钟切换最近锚点而造成重叠或倒序。锚点带质量警告时不建立映射。UTC计算保留微秒，映射范围为2000年至2100年，2100年起点仅可作右开端点；超范围记录保持`unknown`。
+原环境 schema 保持 1。时间索引 schema 2 使用 `boot-local-anchors-1`；在 `environment_index_schema`、`environment_index_boots`、`environment_time_index` 之外，`environment_clock_segments` 按设备、boot、单调起点索引换算段。每条投影保留依据、原因和重建代；同代摄取另以来源/索引修订推进。GET 只读同一快照中已追平的 boot。UTC 为整数微秒，范围为 2000 年至 2100 年，2100 年起点只可作右开端点。
 
-两锚点偏移差超过**2,000 ms工程跳变阈值加双方已声明误差**时视为冲突；无误差估计不等于准确度为0，也不作为无限容忍跳变的理由。算法检查全体锚点误差区间，避免宽误差参考锚点掩盖其他锚点间的矛盾。当前保守地将整个boot标`conflict`并停止UTC叠加，保留参考及冲突见证；不猜测哪个锚点正确。该阈值不是精度校准，长期未验证的漂移也可能触发冲突。尚无经验证的振荡器漂移模型，因此现阶段有UTC的窗口均为`estimated`且`time_uncertainty_ms=null`，不输出`synced`或秒级精确声明。
-
-原环境schema保持1。显式迁移新增`environment_index_schema`、`environment_index_boots`、`environment_time_index`，不修改Garmin或原环境事实。每个boot保存来源修订、已索引修订、映射版本和有界映射摘要；记录、锚点及状态插入触发来源修订推进。兼容新锚点或补传只更新必要投影和索引修订；参考偏移或冲突状态改变时重建受影响boot，映射版本推进。新配置记录保留独立配置身份，不混合声音统计。查询只接收来源与索引修订一致的boot，未完成回填的旧UTC不作为当前结果返回。
+既有 schema 1 直到显式切换前仍使用库中登记的 `boot-fixed-offset-1`。该标识曾使用 2 秒和 3 秒两种整 boot 跳变阈值；恢复核验逐 boot 检查原始锚点能否重现已存依据和每条投影，不能据标识猜测历史阈值。兼容回退按当前全部事实重建 3 秒规则。
 
 首次启用与强制重建先创建并恢复核验备份；只通过显式用例执行，启动、GET和doctor不迁移。已启用索引时，事实、来源修订和UTC投影在同一接收事务提交后才ACK；索引失败使整个批次回滚。重复批次不重复保存事实，可修复中断遗留的待索引状态。备份覆盖新增表，并校验来源引用、投影与纯计算一致性。操作入口见[运行手册](operations.md)，真实库是否已启用须看实际执行记录，影子核验不等于源库已迁移。
 
-`EnvironmentReader`以独立只读事务提供最多48小时、最多10,000条记录的有界查询。协议中分钟与事件窗口均不超过60秒，因此UTC索引限定`start−60秒 ≤ utc_start < end`并再筛选`utc_end > start`，保留跨窗口起点的记录，不扫描此前全年记录；多取一条检测截断，截断时不计算缺口或覆盖。原始UTC区间、实际粒度、通道质量和完整分钟统计保持原样，不把裁剪交集伪装成重新聚合结果。
+`EnvironmentReader` 以独立快照提供最多 48 小时、10,000 条记录的有界查询。UTC 索引从查询起点向前回查一个最大映射窗长，再按左闭右开求交；多取一条检测截断，截断不计算缺口或覆盖。`window_clock_conflict` 指有界冲突依据与本窗口相交，无法判断为 null；全库未知数不用于定位。原始设备时长和有效采样数不随 UTC 窗长调整。
 
 `EnvironmentViewService.timeline/status`是P3复用的白名单服务。输出匿名设备、boot、配置/摆位与锚点引用，分钟指标或受限事件、配置边界、缺口及重叠。覆盖仅表示已映射分钟窗口的时间并集，绝不等于四通道齐全或P4的ready；多来源不自动选源、跨配置不合成全夜均值。未知、冲突、待重建计数明确标`all_history_not_window`，不能推断其属于请求夜晚。
 
 设备状态区分最近接收、最后可映射采样和最后收到的缓存快照。近期接收提示阈值为15分钟，仅用于新鲜度，不表示设备仍在线；`currently_collecting=null`。历史状态补传可能成为最后收到的快照，必须保留该含义；未迁移时不为获取最新状态扫描全库。最后映射采样按有界boot元数据与索引取得，超出查询保护上限明确降级，不返回伪造的最新状态。
+
+### 分段校时口径
+
+以下为 `boot-local-anchors-1` 的工程判据，不是设备绝对精度；改变参数或舍入规则须产生新的策略标识。[分层边界](plans/hardware.md#环境时间长期映射)
+
+- **选择锚点。** 分设备、boot、校时来源处理，按单调时间排序，不依赖接收顺序。带质量警告的锚点和已声明误差超过 250 ms 的锚点不参与拟合，保留原始证据；未知误差不增加容差，也不输出为零。单调时间、UTC 均相同的可用锚点合并作一个计算节点，稳定保留引用；同一单调时刻有相互矛盾的 UTC 则设断点，不靠 ID 排序选真值。不同校时来源不相互背书；支持范围重叠且不能唯一归时的记录不选边。
+- **USB 握手抖动。** 先检查同刻矛盾，再按 boot 单调时钟的固定 5 分钟格分组（左闭右开）。同格 `host_usb` 偏移 `UTC−单调时间` 的极差不超过 250 ms，才取偏移的下中位数所对应的真实锚点作代表，同偏移取最早单调时刻、再按 ID 排序。其余点仍是支持证据；不把串口往返抖动拟合成晶振速度。极差超限或同刻矛盾的格作为断点。固定格不会因补到更早的锚点移动后续格；NTP 不作此聚合。
+- **判断相邻两点。** 令 `d` 为两点单调时间差，`u` 为 UTC 差，统一用整数微秒。仅当 `d > 0` 且不超过来源上限（NTP 3 小时、USB 代表点 10 分钟）、`u > 0` 且 `|u−d| ≤ min(250,000 µs + d×50/10⁶, d×200/10⁶)` 才连接，两项比较均用整数交叉相乘。前项容纳短时抖动和慢漂移，后项约束斜率，即使两锚点相距很近也不能把一分钟显著拉长。阈值只比较**局部**，不累加为整次启动的偏差上限。
+- **映射窗口。** 在相容边 `[a,b]` 上，用 `U(t)=U(a)+floor((t−a)×(U(b)−U(a))/(b−a))` 映射微秒端点。分钟与事件共用此函数；记录采用左闭右开区间，允许跨同一连续段的多个相容边。共享端点只算一次；不逐条四舍五入时长。单调时长不变，映射后的 UTC 分钟最多 `60,012,000 µs`（由最大斜率推出）。任一部分跨过未定区、冲突或越界就不输出该记录的 UTC；恰好止于有效段右端仍可用。向后跳使两段 UTC 有重叠时，双方与歧义范围相交的记录均不参与叠加；不平移、不复制、不拆分原始载荷。
+- **异常与恢复。** 单个点前后两条边不相容，但它的左右各自至少有两条连续相容边，且跳过该点后的直接边仍合格，可用该边估算并披露忽略锚点的原因。只对原有相邻关系做一次判定，不递归剔点；有竞争解释、同刻冲突、连续坏点或疑似持续跳变时不跨接。遇到未决异常，从最后可信端点到重新获得支持的首端点留空；新侧有两条连续相容边后，可从新侧首点开始映射。只剩两个相互矛盾的点时，两者不足以选出可信一侧。
+- **外推。** 仅在开放的首尾以最近可信端点的固定偏移作短时估算，NTP 最多 75 分钟，单独的 `host_usb` 依据最多 5 分钟；单个无矛盾锚点也只在本来源限度内可用。两端明确相隔超过连接上限时，两侧仅在各自有相容边支持、无冲突且上述外推限度内估算，中间留空。绝不向已识别的冲突区外推或跨 boot 借锚点；无依据为 `unknown`，证据相互矛盾为 `conflict`，这两种情况 UTC 均为空。可映射仍只标 `estimated`，绝对误差未知。孤点旁路估算只供带提示的展示；完整性与音频不能把这段当作已排除跳时。
 
 ### 看板环境投影（P3）
 
@@ -526,7 +535,7 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 ### 双源完整性门槛
 
-当前唯一计算策略为`dual-source-coverage-2`。分析资格与真实完整程度独立：保留实际缺样；达到以下门槛可以分析并附质量限制。99%与300秒是初始工程参数，不是医学或统计学准确度保证；修改参数须更新策略及验收，不靠界面四舍五入放行。
+当前计算策略为 `dual-source-coverage-3`。分段映射下按单调分钟网格核对设备时长和计数，按 UTC 窗口求覆盖；孤点旁路不进入分析，首尾不受观测支持时不猜分母。新逐夜输入以 `device_duration_ms` 核对事件活跃时长，旧输入按生成时合同校验。分析资格与真实完整程度独立：保留实际缺样；达到以下门槛可以分析并附质量限制。99% 与 300 秒是工程参数，不是医学准确度保证。
 
 先确定睡眠来源日D及API已闭合主窗口`[start,end)`；必须`start < end <= 快照截止时刻`且不长于24小时，睡眠时长有效、没有尚在进行标记或未解决核心冲突。日期/is_provisional和HTTP200不能证明睡眠闭合。
 
@@ -565,11 +574,11 @@ environment_summary包含expected_windows、observed_windows、missing_windows�
 
 每通道保留expected_windows/valid_windows/invalid_windows、expected_count/observed_count/valid_count/missing_count和coverage_ratio；新增usable_count、effective_coverage_ratio、max_affected_span_seconds。usable_count是质量检查后可用于放行的数量，不能把源声明valid_count中的严重异常当有效；effective_coverage_ratio=usable_count/expected_count，未知为null。coverage_ratio按完整有效分钟与睡眠交集的并集计算；channel.missing_seconds表示未被严格有效分钟覆盖的时间，不是精确丢失音频秒数。声音audio_missing_seconds仅针对已观察整分钟中的已知缺秒，audio_missing_scope=whole_observed_minutes；不声称能在边缘交集中定位坏秒。所有预期计数从不可变采样配置校验，不接受设备自降expected_count来伪装完整。
 
-全局历史unknown/conflict计数不能污染一晚已完整覆盖的有效记录；本晚缺覆盖且有未知/冲突/未更新的历史时间记录时，保留unknown_environment_time_possible限制并追加unknown_environment_time阻塞；无法证明缺口来源时保守不放行，也不能将那些记录强行归入该晚。估计UTC允许参与门槛但加入clock_error_unknown；事件检测预热/检测不足只列可选项，不把完整PCM声音通道判坏。低光工程标记保留，声音不声称校准dBA。
+全局历史未知/冲突计数不能归入某晚。分段索引核对本窗口冲突与相邻设备分钟之间的实际映射；不能证明缺口及分母时不放行。固定偏移索引或窗口冲突检查范围不确定时，有缺口且全局有未知/冲突/未更新记录仍保守阻塞。估计 UTC 附 `clock_error_unknown`；事件检测预热/检测不足只列可选项，低光工程标记保留，声音不声称校准 dBA。
 
 data_state为waiting_data/ready/expired_unanalyzed。当前上海日往前含今日N日是自动回查范围，默认7，范围1—31；窗口外为expired_unanalyzed，但core_ready仍保留实际判断，可能为true，绝不扩窗或自动调用模型。core_ready与阻塞missing为空相对应，warnings和可选缺项不直接否决资格。新增policy包含min_channel_coverage=0.99/max_affected_span_seconds=300；quality_state为complete/with_gaps/insufficient。历史摘要增加quality_state、policy_version和current_policy：旧审计不补造质量字段、不重算旧结论，只显示旧规则及待复查。
 
-持久化是独立显式动作：可选analysis_schema(version=1)、analysis_readiness_checks（不可变检查审计）和analysis_readiness（每晚最新检查投影）三表。analysis-prepare先创建备份并临时恢复核验，再迁移；普通启动、GET和只读检查不建表。记录包含检查结果、策略、时间、run_id、规范JSON摘要与私有source_fingerprint。检查三表schema_version仍为1，无需改变其结构；报告四表按下节独立显式迁移。旧`dual-source-strict-1`与`dual-source-coverage-1`审计按原字段与原哈希读取，两版coverage载荷均须带policy/quality_state/warnings；未知策略或错误字段拒绝，旧算法不保留为可运行分支。重新检查新增不可变记录并切换最新投影，不修改旧检查。同run_id/日期/内容重复保存幂等，内容不同拒绝；当前投影按检查时间和检查ID指向最新审计。每条载荷最多4MiB、单批至多31晚；保存前容量准入，实际写满拒绝，批次不部分成功。旧表、原始观测、检查审计不作为冗余删除。
+持久化是独立显式动作：可选 `analysis_schema(version=1)`、`analysis_readiness_checks`（不可变审计）和 `analysis_readiness`（每晚最新投影）。`analysis-prepare` 先备份与恢复核验；普通启动、GET 和只读检查不建表。旧 strict 与各版 coverage 审计按原字段与原哈希读取，coverage 载荷须带 policy/quality_state/warnings，未知策略或错误字段拒绝。重新检查追加记录；同 run_id/日期/内容重复保存幂等，内容不同拒绝，按检查时间和 ID 指向最新审计。每条载荷最多 4 MiB、每批至多 31 晚；容量不足整批拒绝。
 
 三表已经纳入SQLite及成套备份的结构、载荷摘要和引用核验；无三表的既有有效备份仍可恢复，半套/错误版本/损坏引用明确失败。持久审计没有默认自动删除策略，长期增长须计入磁盘和备份预算。
 

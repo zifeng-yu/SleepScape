@@ -46,6 +46,7 @@ def installation(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "prepare", lambda sha: envs / sha)
     monkeypatch.setattr(release, "preflight", lambda env: None)
     monkeypatch.setattr(release, "save_backup", lambda: None)
+    monkeypatch.setattr(release, "check_database_compatibility", lambda env: None)
     monkeypatch.setattr(release, "healthy", lambda: None)
     monkeypatch.setattr(
         release,

@@ -104,6 +104,29 @@ def complete(data):
     )
 
 
+def test_device_minute_with_clock_drift_is_complete_and_left_edge_query_is_not_lost(data):
+    from sleepscape.storage.environment_reader import EnvironmentReader
+
+    settings, batch = data
+    complete(data)
+    later = copy.deepcopy(batch)
+    later.update(records=[], device_status=None)
+    later["time_anchors"][0].update(
+        anchor_id="later", monotonic_ms=120000, utc_at="2026-01-01T00:02:00.024Z"
+    )
+    environment.ingest(
+        settings.data_dir, later["device_id"], EnvironmentBatch.model_validate(later)
+    )
+    check = readiness.evaluate_night(settings, DAY, now=NOW)
+    assert check["core_ready"] and check["environment_summary"]["expected_windows"] == 2
+    with EnvironmentReader(settings.data_dir) as reader:
+        span = reader.timeline(
+            datetime.fromisoformat("2026-01-01T00:01:00.001Z"),
+            datetime.fromisoformat("2026-01-01T00:01:00.002Z"),
+        )
+    assert len(span["records"]) == 1 and span["records"][0]["seq"] == 0
+
+
 def test_check_and_api_do_not_initialize_storage_or_call_model(data):
     settings, _ = data
     before = (settings.data_dir / "sleepscape.sqlite3").read_bytes()

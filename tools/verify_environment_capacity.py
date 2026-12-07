@@ -21,6 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sleepscape.domain.environment import EnvironmentBatch, MeasurementProfile, canonical_json
+from sleepscape.domain.environment_clock import MAX_WINDOW_US
 from sleepscape.storage import environment
 from sleepscape.storage.environment_index import migrate_index, rebuild_index
 from sleepscape.storage.environment_reader import WINDOW_SQL, EnvironmentReader, instant_us
@@ -56,26 +57,29 @@ def _seed(directory: Path, days: int, single_boot: bool) -> None:
             instant = (START + timedelta(days=day)).isoformat().replace("+00:00", "Z")
             boot = "synthetic-continuous" if single_boot else f"synthetic-day-{day}"
             offset_minutes = day * 1440 if single_boot else 0
-            anchor = {
-                **template["time_anchors"][0],
-                "anchor_id": str(day),
-                "monotonic_ms": offset_minutes * 60000,
-                "utc_at": instant,
-            }
-            text, digest = _json_hash(anchor)
-            connection.execute(
-                "INSERT INTO environment_time_anchors VALUES (?,?,?,?,?,?,?,?)",
-                (
-                    "synthetic-device",
-                    boot,
-                    anchor["anchor_id"],
-                    anchor["monotonic_ms"],
-                    instant,
-                    text,
-                    digest,
-                    instant,
-                ),
-            )
+            for hour in range(24):
+                utc = (START + timedelta(days=day, hours=hour)).isoformat().replace("+00:00", "Z")
+                anchor = {
+                    **template["time_anchors"][0],
+                    "source": "ntp",
+                    "anchor_id": str(day * 24 + hour),
+                    "monotonic_ms": (offset_minutes + hour * 60) * 60000,
+                    "utc_at": utc,
+                }
+                text, digest = _json_hash(anchor)
+                connection.execute(
+                    "INSERT INTO environment_time_anchors VALUES (?,?,?,?,?,?,?,?)",
+                    (
+                        "synthetic-device",
+                        boot,
+                        anchor["anchor_id"],
+                        anchor["monotonic_ms"],
+                        utc,
+                        text,
+                        digest,
+                        utc,
+                    ),
+                )
             pending = []
             for minute in range(1440):
                 record = {
@@ -165,7 +169,7 @@ def _single_boot_rebuilds(directory: Path, days: int) -> dict:
         current = connection.execute(
             "SELECT source_revision=indexed_revision FROM environment_index_boots"
         ).fetchall()
-    if conflicts != days * 1440 or current != [(1,)]:
+    if conflicts != 60 or current != [(1,)]:
         raise ValueError("capacity_conflict_rebuild_incomplete")
     return {
         "normal_force_seconds": round(normal_seconds, 6),
@@ -182,7 +186,7 @@ def verify_capacity(days: int = 365, single_boot: bool = False) -> dict:
         raise ValueError("capacity_days_requires_2_to_366")
     started, cpu_started = time.perf_counter(), time.process_time()
     with TemporaryDirectory(prefix="sleepscape-environment-capacity-") as temporary:
-        directory = Path(temporary)
+        directory = Path(temporary).resolve()
         directory.chmod(0o700)
         _seed(directory, days, single_boot)
         seed_seconds = time.perf_counter() - started
@@ -201,7 +205,7 @@ def verify_capacity(days: int = 365, single_boot: bool = False) -> dict:
                 row[3]
                 for row in connection.execute(
                     "EXPLAIN QUERY PLAN " + WINDOW_SQL,
-                    (instant_us(start) - 60000000, instant_us(end), instant_us(start), 10001),
+                    (instant_us(start) - MAX_WINDOW_US, instant_us(end), instant_us(start), 10001),
                 )
             ]
         checkpointed = _space(directory)

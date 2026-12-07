@@ -151,7 +151,7 @@ def environment_timeline(
     settings: Settings, start: datetime, end: datetime, max_points: int
 ) -> dict:
     try:
-        view = EnvironmentViewService(settings).timeline(start, end)
+        view = EnvironmentViewService(settings).timeline(start, end, include_monotonic=True)
     except Exception:
         return {
             "series": [],
@@ -194,7 +194,12 @@ def environment_timeline(
             for peak in [False, True] if metric == "sound_relative" else [False]:
                 points, previous, segment = [], None, ""
                 for row in records:
-                    if previous is None or previous["utc_end"] != row["utc_start"]:
+                    if (
+                        previous is None
+                        or previous["utc_end"] != row["utc_start"]
+                        or previous["mono_start_ms"] + previous["duration_ms"]
+                        != row["mono_start_ms"]
+                    ):
                         segment = row["record_ref"]
                     point = _point(row, metric, peak, segment)
                     points.append(point)

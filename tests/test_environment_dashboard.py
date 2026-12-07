@@ -245,7 +245,7 @@ def test_raw_record_limit_never_claims_complete_coverage(fixture, monkeypatch):
     monkeypatch.setattr(
         EnvironmentViewService,
         "timeline",
-        lambda self, start, end: original(self, start, end, limit=1),
+        lambda self, start, end, **kwargs: original(self, start, end, limit=1, **kwargs),
     )
     result = timeline(fixture)["environment"]
     assert result["truncated"] and result["record_count"] == 1
@@ -300,7 +300,11 @@ def test_group_limit_keeps_latest_full_night_and_older_groups_remain_queryable(f
     for first in range(0, 480, 60):
         payload = copy.deepcopy(fixture[1])
         payload["boot_id"] = "current-night"
-        payload["time_anchors"][0]["utc_at"] = "2026-01-01T00:09:00Z"
+        payload["time_anchors"][0].update(
+            anchor_id=str(first),
+            monotonic_ms=first * 60000,
+            utc_at=(START + timedelta(minutes=first + 9)).isoformat().replace("+00:00", "Z"),
+        )
         payload["device_status"] = None
         original = payload["records"][0]
         payload["records"] = [

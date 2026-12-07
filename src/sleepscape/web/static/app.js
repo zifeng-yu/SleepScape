@@ -18,7 +18,7 @@ import {
     createTimeFormatter,
 } from "./format.js";
 import { TimelineChart } from "./timeline.js";
-import { configureMetrics, validSeriesID, defaultVisible, metricColor, registeredSeries } from "./metrics.js";
+import { configureMetrics, validPreferenceID, metricItems, defaultVisible, metricColor, registeredSeries } from "./metrics.js";
 import { environmentPanel, environmentStatusPanel } from "./environment.js";
 import { disposeEventAudio, eventsPanel as renderEventsPanel, revealEvent } from "./events.js";
 import { dailyStatusPanel } from "./daily.js";
@@ -84,7 +84,7 @@ function readURL() {
     // Preserve every allowed ID plus separators when restoring all 80 series.
     const seriesIDs = (name) => new Set((params.get(name) || "").slice(0, 80 * 221)
         .split(",").slice(0, 80).filter((value) => state.metricsLoaded
-            ? validSeriesID(value) : /^[a-z0-9_:-]{1,220}$/.test(value)));
+            ? validPreferenceID(value) : /^[a-z0-9_:-]{1,220}$/.test(value)));
     state.hidden = seriesIDs("hidden");
     state.visible = seriesIDs("visible");
     state.historyDays = params.get("days") === "30" ? 30 : 7;
@@ -195,8 +195,8 @@ async function loadView(refreshStatus = false) {
                 configureMetrics(metrics);
                 state.metricsLoaded = true;
                 state.metricsError = false;
-                state.hidden = new Set([...state.hidden].filter(validSeriesID));
-                state.visible = new Set([...state.visible].filter(validSeriesID));
+                state.hidden = new Set([...state.hidden].filter(validPreferenceID));
+                state.visible = new Set([...state.visible].filter(validPreferenceID));
             } catch (error) {
                 if (error.name === "AbortError") throw error;
                 state.metricsError = true;
@@ -756,6 +756,61 @@ function chooseWindow(mode) {
         ];
     loadTimeline();
 }
+function timelineLegend(seriesList, emptyReason) {
+    const legend = $("#timeline-legend");
+    legend.replaceChildren();
+    const groups = new Map(), effectiveHidden = new Set();
+    for (const series of seriesList) {
+        const key = `${series.metric}:${series.series_type}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(series);
+    }
+    for (const item of metricItems().filter((item) => item.source === "environment")) {
+        for (const type of item.series_types) {
+            const key = `${item.id}:${type}`;
+            if (!groups.has(key)) groups.set(key, []);
+        }
+    }
+    for (const [key, members] of groups) {
+        const [metric, type] = key.split(":");
+        const series = members[0] || {metric, series_type: type, source: "environment",
+            id: key, default_visible: type !== "minute_peak" && defaultVisible({metric})};
+        const hidden = (item) => state.hidden.has(key) || state.hidden.has(item.id) ||
+            (!state.visible.has(key) && !state.visible.has(item.id) && !defaultVisible(item));
+        for (const item of members) if (hidden(item)) effectiveHidden.add(item.id);
+        const shown = members.filter((item) => !hidden(item)).length;
+        const label = el("label"), input = el("input"), dot = el("span", "legend-dot");
+        input.type = "checkbox";
+        input.dataset.seriesId = series.id;
+        input.dataset.seriesCount = String(members.length);
+        input.checked = members.length ? shown === members.length : !hidden(series);
+        input.indeterminate = shown > 0 && shown < members.length;
+        dot.style.background = metricColor(metric);
+        label.dataset.metric = metric;
+        label.dataset.source = series.source || "garmin";
+        label.dataset.seriesType = type;
+        label.title = members.length ? seriesLabel(series, false) : emptyReason;
+        input.addEventListener("change", () => {
+            // A group choice supersedes per-boot choices in a saved URL, including
+            // boots not present in this window. Do not manufacture a source ID.
+            for (const choices of [state.hidden, state.visible]) {
+                for (const id of choices) if (id === key || id.startsWith(`${key}:`)) choices.delete(id);
+            }
+            if (!input.checked) state.hidden.add(key);
+            else if (!defaultVisible(series)) state.visible.add(key);
+            for (const item of members) {
+                if (input.checked) effectiveHidden.delete(item.id);
+                else effectiveHidden.add(item.id);
+            }
+            writeURL();
+            state.chart?.draw();
+        });
+        add(label, input, dot, document.createTextNode(seriesLabel(series, false)));
+        if (!members.length) label.append(el("small", "", ` · ${emptyReason}`));
+        legend.append(label);
+    }
+    return effectiveHidden;
+}
 async function loadTimeline() {
     const generation = ++state.timelineGeneration,
         pageGeneration = state.generation;
@@ -795,52 +850,9 @@ async function loadTimeline() {
         state.chart?.destroy();
         shell.replaceChildren();
         shell.setAttribute("aria-busy", "false");
-        const legend = $("#timeline-legend");
-        legend.replaceChildren();
-        const effectiveHidden = new Set(timeline.series.filter((series) =>
-            state.hidden.has(series.id) || (!state.visible.has(series.id) && !defaultVisible(series)),
-        ).map((series) => series.id));
-        const groups = new Map();
-        for (const series of timeline.series) {
-            const key = `${series.metric}:${series.series_type}`;
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(series);
-        }
-        for (const members of groups.values()) {
-            const series = members[0], label = el("label"),
-                input = el("input"), dot = el("span", "legend-dot");
-            const shown = members.filter((item) => !effectiveHidden.has(item.id)).length;
-            input.type = "checkbox";
-            input.dataset.seriesId = series.id;
-            input.dataset.seriesCount = String(members.length);
-            input.checked = shown === members.length;
-            input.indeterminate = shown > 0 && shown < members.length;
-            dot.style.background = metricColor(series.metric);
-            label.dataset.metric = series.metric;
-            label.dataset.source = series.source || "garmin";
-            label.dataset.seriesType = series.series_type;
-            label.title = members.length > 1
-                ? `同时控制这个指标的${members.length}个采集分段；分段之间不连线。`
-                : seriesLabel(series, false);
-            input.addEventListener("change", () => {
-                input.indeterminate = false;
-                for (const member of members) {
-                    if (input.checked) {
-                        state.hidden.delete(member.id);
-                        effectiveHidden.delete(member.id);
-                        if (!defaultVisible(member)) state.visible.add(member.id);
-                    } else {
-                        state.hidden.add(member.id);
-                        state.visible.delete(member.id);
-                        effectiveHidden.add(member.id);
-                    }
-                }
-                writeURL();
-                state.chart?.draw();
-            });
-            add(label, input, dot, document.createTextNode(seriesLabel(series, false)));
-            legend.append(label);
-        }
+        const effectiveHidden = timelineLegend(timeline.series,
+            timeline.environment?.state === "unavailable" ? "环境读取失败" :
+            timeline.environment?.state === "index_not_initialized" ? "时间索引未就绪" : "此范围无可定位数据");
         state.chart = new TimelineChart(
             shell,
             timeline,
@@ -927,6 +939,17 @@ async function loadTimeline() {
             return;
         state.chart?.destroy();
         state.chart = null;
+        state.timeline = null;
+        const emptyReason = error.status === 404 ? "此范围无可定位数据" : "时间轴读取失败";
+        timelineLegend([], emptyReason);
+        const environment = $("#environment-panel");
+        if (environment) {
+            environment.dataset.state = error.status === 404 ? "no_window" : "unavailable";
+            environment.replaceChildren(el("p", "environment-note", emptyReason));
+        }
+        $("#series-resolution")?.remove();
+        disposeEventAudio($("#events-panel"));
+        $("#events-panel")?.replaceWith(eventsPanel(state.night?.activities || []));
         shell.replaceChildren(error.status === 404
             ? empty("当前范围尚无观测", "仍可选择自定义时间查看环境记录；没有睡眠记录不代表环境设备没有采集。")
             : empty("时间序列暂不可用", errorText(error)));

@@ -47,6 +47,12 @@ function defaultVisible(series) {
     return typeof series.default_visible === "boolean"
         ? series.default_visible : registry.get(series.metric)?.default_visible === true;
 }
+function validPreferenceID(value) {
+    if (validSeriesID(value)) return true;
+    const [metric, type, ...rest] = value.split(":");
+    const item = registry.get(metric);
+    return !rest.length && item?.source === "environment" && item.series_types.includes(type);
+}
 function metricColor(id) { return registry.get(id)?.color || "#8b9ca5"; }
 function metricLabel(id) { return registry.get(id)?.label || "未知指标"; }
 function registeredSeries(values) {
@@ -55,5 +61,5 @@ function registeredSeries(values) {
     ).slice(0, 80);
 }
 
-export { configureMetrics, metricInfo, metricItems, validSeriesID, defaultVisible,
+export { configureMetrics, metricInfo, metricItems, validSeriesID, validPreferenceID, defaultVisible,
     metricColor, metricLabel, registeredSeries };

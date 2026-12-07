@@ -101,14 +101,17 @@ def test_late_anchor_rebuild_changes_derived_mapping_without_mutating_evidence()
         old.time_quality = "synced"
 
 
-@pytest.mark.parametrize("offset_ms,conflict", [(2000, False), (2001, True), (-2001, True)])
+@pytest.mark.parametrize(
+    "offset_ms,conflict",
+    [(2001, False), (3000, False), (-3000, False), (3001, True), (-3001, True)],
+)
 def test_clock_jump_tolerance_is_only_a_consistency_rule(offset_ms, conflict):
     changed = datetime(2026, 1, 2, 0, 2, tzinfo=UTC) + timedelta(milliseconds=offset_ms)
     mapper = build_time_mapper(
         [anchor(), anchor("b", 120_000, changed.isoformat().replace("+00:00", "Z"))]
     )
     result = mapper.map_interval(0, 60_000)
-    assert ANCHOR_CONFLICT_TOLERANCE_MS == 2000
+    assert ANCHOR_CONFLICT_TOLERANCE_MS == 3000
     assert result.time_quality == ("conflict" if conflict else "estimated")
     assert result.time_uncertainty_ms is None
     if conflict:
@@ -121,10 +124,10 @@ def test_clock_jump_tolerance_is_only_a_consistency_rule(offset_ms, conflict):
 def test_declared_error_envelopes_are_considered_but_do_not_claim_total_accuracy():
     within = [
         anchor(uncertainty=500.0),
-        anchor("b", 120_000, "2026-01-02T00:02:03Z", uncertainty=500.0),
+        anchor("b", 120_000, "2026-01-02T00:02:04Z", uncertainty=500.0),
     ]
     assert build_time_mapper(within).map_interval(0, 60_000).time_quality == "estimated"
-    beyond = [within[0], anchor("b", 120_000, "2026-01-02T00:02:03.001Z", uncertainty=500.0)]
+    beyond = [within[0], anchor("b", 120_000, "2026-01-02T00:02:04.001Z", uncertainty=500.0)]
     assert build_time_mapper(beyond).map_interval(0, 60_000).time_quality == "conflict"
 
 

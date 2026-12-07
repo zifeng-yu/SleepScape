@@ -18,6 +18,7 @@ from sleepscape.storage import morning_feeling, weekly_review
 from sleepscape.storage.analysis import ANALYSIS_TABLES, analysis_available, validate_analysis
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, PAYLOAD_TABLES
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available, validate_index
+from sleepscape.storage.environment_segments import TABLE as SEGMENTS
 from sleepscape.storage.reports import write_private_json
 from sleepscape.storage.schema import BASE_TABLES as TABLES
 from sleepscape.storage.sleep_analysis import (
@@ -91,7 +92,7 @@ def _counts(connection: sqlite3.Connection) -> dict[str, int]:
     ]:
         raise BackupError("backup_environment_schema_unsupported")
     index_present = set(INDEX_TABLES) & tables
-    if index_present:
+    if index_present or SEGMENTS in tables:
         if not present:
             raise BackupError("backup_environment_index_without_facts")
         try:
@@ -118,6 +119,7 @@ def _counts(connection: sqlite3.Connection) -> dict[str, int]:
         + (("morning_feeling",) if "morning_feeling" in tables else ())
         + (ENVIRONMENT_TABLES if present else ())
         + (INDEX_TABLES if index_present else ())
+        + ((SEGMENTS,) if SEGMENTS in tables else ())
         + (ANALYSIS_TABLES if analysis_present else ())
         + (REPORT_TABLES if reports_present else ())
         + ((REVISION_TABLE,) if revisions else ())

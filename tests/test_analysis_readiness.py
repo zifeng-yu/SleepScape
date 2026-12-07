@@ -139,7 +139,7 @@ def test_complete_observations_are_ready_today_despite_legacy_provisional_label(
     before = copy.deepcopy((night, environment))
     result = evaluate(night, environment)
     assert result["core_ready"] and result["data_state"] == "ready"
-    assert result["policy_version"] == "dual-source-coverage-2"
+    assert result["policy_version"] == "dual-source-coverage-3"
     assert result["policy"] == {"min_channel_coverage": 0.99, "max_affected_span_seconds": 300}
     assert result["quality_state"] == "complete" and result["warnings"] == []
     assert result["missing"] == []

@@ -59,4 +59,4 @@ uv run --locked sleepscape serve
 
 ## 下一阶段
 
-当前优先验收设备故障和云端日任务的恢复能力。[容灾与故障恢复](docs/plans/completion.md#容灾与故障恢复) · [全部剩余任务与执行顺序](docs/plans/completion.md#后续执行顺序)
+环境时间轴已实现[分段校时](docs/plans/hardware.md#环境时间长期映射)，部署与重放结果见[核验记录](docs/verification.md#环境校时方案核验2026-12-07)。后续主线是[设备与云端日任务恢复](docs/plans/completion.md#容灾与故障恢复)，其余专项见[剩余任务清单](docs/plans/completion.md#后续执行顺序)。
