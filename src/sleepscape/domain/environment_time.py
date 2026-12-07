@@ -19,7 +19,7 @@ from typing import Literal
 from sleepscape.domain.environment import MAX_SAFE_INTEGER, TimeAnchor
 
 TIME_MAPPING_ALGORITHM = "boot-fixed-offset-1"
-ANCHOR_CONFLICT_TOLERANCE_MS = 2000
+ANCHOR_CONFLICT_TOLERANCE_MS = 3000
 TIME_MAPPING_QUALITY_CODES = frozenset(
     {
         "anchor_quality_rejected",
