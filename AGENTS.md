@@ -41,7 +41,7 @@
 - `cli.py`负责命令参数与结果，`app.py`负责HTTP边界；页面只通过只读API取得白名单字段；设备环境批次和事件短片 POST 仅对各自精确路径用独立设备令牌认证，浏览器写入仅开放同源晨起睡感 PUT。
 - `firmware/components/sc_core/`维护纯C聚合、事件、编码及文件队列；`firmware/main/`负责板级驱动、USB配置、Wi-Fi/TLS与任务编排，JSON映射可在主机编译核验。SDK锁定信息只在`tools/firmware.py`维护，工具链留在忽略目录，不全局安装。
 - 前端按请求、纯格式工具、安全DOM、图表、页面协调分层；不复制全局状态，不引入CDN或生产Node服务。
-- 第四看板`生理趋势`只读展示每日核心指标与运动负荷上下文，不含病名、诊断或事件标注，常驻观察性免责声明。非运动清醒来自可选`daily_hr_segments`派生表，`trend-prepare`/`trend-backfill`显式维护、日任务锁外更新；GET/doctor不迁移。看板起始日裁剪趋势窗口；无当日汇总时负荷/跑量记缺失而非0。字段与口径只在data-contract.md、操作只在operations.md维护。
+- 第四看板`生理趋势`只读展示每日核心指标，运动负荷作为背景参考面板；不含病名、诊断或事件标注，常驻观察性免责声明。非运动清醒来自可选`daily_hr_segments`派生表，`trend-prepare`/`trend-backfill`显式维护、日任务锁外更新；GET/doctor不迁移。看板起始日裁剪趋势窗口；无当日汇总时负荷/跑量记缺失而非0。字段与口径只在data-contract.md、操作只在operations.md维护。
 - Web默认仅本机，远程须独立密码和HTTPS；启动、刷新、doctor及离线测试不触发真实采集。看板入口为`/sleep`（兼容`/sleep/`），根入口已取消，不重新开放或重定向；HTTPS支持30天持久Cookie登录，认证合同及使用步骤分别见数据契约和操作手册。
 - 后续环境来源保留独立事实记录，按统一UTC时刻关联现有看板，不覆盖或重定义Garmin事实。
 - P2时间映射与查询已实现；`environment-index [--rebuild]`显式迁移/重建，初次及强制重建须先验证备份，`environment-index-verify`只读源库并在影子副本重放。本机真实索引已在P3交付时显式启用；新机器仍须显式初始化，GET/doctor不执行迁移。

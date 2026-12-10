@@ -25,14 +25,14 @@
 
 ## 生理趋势看板本地合成核验（2026-12-10）
 
-第四看板`生理趋势`（四面板：心率、自主神经、睡眠恢复、运动负荷上下文）与只读`trend` API、可选`daily_hr_segments`派生表、`trend-prepare`/`trend-backfill`及日任务锁外更新已实现。本轮仅本机合成核验，未做云端或真实数据验收。
+第四看板`生理趋势`（四面板：心率、自主神经、睡眠恢复、运动负荷）与只读`trend` API、可选`daily_hr_segments`派生表、`trend-prepare`/`trend-backfill`及日任务锁外更新已实现。本轮仅本机合成核验，未做云端或真实数据验收。
 
 | 核验对象 | 实际执行与结果 |
 | --- | --- |
-| 软件回归 | `make check` 1876 项通过；`make browser-check` 142 项通过，含 4 项趋势用例：四面板与无病名/无事件标注、悬停原始值与 7 日均线及上下文、派生表未初始化仅降级非运动清醒序列、只读请求与窄屏不溢出。 |
+| 软件回归 | `make check` 1876 项通过；`make browser-check` 142 项通过，含 4 项趋势用例：四面板与无病名/无事件标注、悬停原始值与 7 日均线及背景字段、派生表未初始化仅降级非运动清醒序列、只读请求与窄屏不溢出。 |
 | 远程 CI | 提交 `259ede0` 的 [Checks](https://github.com/zifeng-yu/SleepScape/actions/runs/48502195048) 完成且成功：`check` 与 `firmware` 两个 job 均 success。 |
 | 分段与存储 | 合成逐点/睡眠窗口/活动窗口验证 `sleep_n + exercise_n + nonexercise_n = full_n`；非法分区拒绝写入；`trend-prepare` 先备份/恢复核验再建表，重复运行返回已初始化；`trend-backfill` 只读已采集记录、不联网。 |
-| 展示口径 | 看板起始日裁剪趋势窗口；无当日汇总时负荷/跑量记为缺失而非 0；缺样日留空不连线；悬停另示觉醒次数、跑步均心与配速上下文；响应含 `contract_version/timezone/generated_at/data_as_of/quality` 与观察性免责声明。 |
+| 展示口径 | 看板起始日裁剪趋势窗口；无当日汇总时负荷/跑量记为缺失而非 0；缺样日留空不连线；悬停另示觉醒次数、跑步均心与配速背景字段；响应含 `contract_version/timezone/generated_at/data_as_of/quality` 与观察性免责声明。 |
 | 演示隔离 | 浏览器核验仅用 `demo=true` 合成服务；真实健康数值未进入测试、截图或版本库。 |
 
 云端生产库的`trend-prepare`、窗口回填与真实 131 天趋势验收仍待执行；非运动清醒覆盖依赖逐点心率采集范围。[剩余任务](plans/completion.md#生理趋势看板) · [数据契约](data-contract.md#生理趋势视图合同) · [操作](operations.md#生理趋势派生表)

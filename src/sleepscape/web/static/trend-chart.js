@@ -40,7 +40,7 @@ const PANELS = [
     },
     {
         id: "load",
-        title: "运动负荷（上下文）",
+        title: "运动负荷",
         note: "日训练负荷 (左轴) / 跑步公里 (右轴)",
         series: [
             { key: "training_load", label: "训练负荷", color: "#6b7280", axis: "left" },

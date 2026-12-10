@@ -14,7 +14,7 @@ async function openTrend(page) {
 test("four neutral panels render with disclaimer and no diagnosis or event markers", async ({ page }) => {
     await openTrend(page);
     await expect(page.locator(".trend-card")).toHaveCount(4);
-    for (const title of ["心率 (bpm)", "自主神经", "睡眠恢复 (points)", "运动负荷（上下文）"]) {
+    for (const title of ["心率 (bpm)", "自主神经", "睡眠恢复 (points)", "运动负荷"]) {
         await expect(page.locator(".trend-title", { hasText: title })).toHaveCount(1);
     }
     await expect(page.locator(".trend-disclaimer")).toContainText("非因果");
