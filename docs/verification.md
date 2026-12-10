@@ -16,7 +16,11 @@
 | 公网边界 | 可信 HTTPS 证书链校验通过：`/health` 匿名 200；`/sleep`、`/api/v1/trend`、`/static/trend-chart.js` 匿名 401；`/` 与 `/?view=night` 404；HTTP 80 → 308 HTTPS。 |
 | 服务账号预检 | 以 `sleepscape` 用户从生产工作目录 `create_app()` 通过；安装包为非 editable 的 site-packages，含 `services/trend.py` 与 `storage/trend.py`。 |
 | 只读趋势投影 | 生产库 `trend_view` 返回窗口 2026-11-18 – 12-10（看板起始日裁剪后 23 天）、`segments_state=not_initialized`、`quality` 含 `trend_segments_not_initialized`；仅输出窗口与状态，未输出健康数值。 |
-| 未验收 | 云端 `trend-prepare`/窗口回填、认证后看板 UI 与真实趋势验收待做；当日 09:00 日任务早于本次发布，派生分段更新自下次日任务起生效。 |
+| 派生表初始化 | 服务账号执行 `trend-prepare` 返回 `initialized`、`backup_verified=true`（先备份并临时恢复核验）。 |
+| 窗口回填 | `trend-backfill --start 2026-08-02 --end 2026-12-10` 更新 41 天（2026-10-31 – 12-10）；2026-08-02 – 10-30 共 90 天缺逐点心率样本，按缺失保留，不补造。 |
+| 真实只读投影 | 显示窗口 2026-11-18 – 12-10 共 23 天：非运动清醒、睡眠心率、HRV、评分、负荷、跑量、觉醒次数均 23/23 有值；静息心率与身体电量 22/23（当日汇总未齐之日留空）；跑步均心/配速 2 天（窗口内仅 2 个跑步日）。派生表 41 行分区校验 0 异常。 |
+| 安装静态一致 | 安装包 site-packages 的 `trend-chart.js`/`trend.js` SHA-256 前缀与提交源码一致；`index.html` 含 trend 导航。 |
+| 未验收 | 认证后看板 UI 目视、以及次日 09:00 日任务对派生分段的自然更新观察待做。 |
 
 ## 生理趋势看板本地合成核验（2026-12-10）
 
