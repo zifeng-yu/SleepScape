@@ -289,6 +289,19 @@ def run_daily(settings, *, now=None, retry=False, gateway=None):
         }
     except Exception:
         result["readiness"] = {"status": "failed", "code": "analysis_readiness_unavailable"}
+    from sleepscape.services.trend import update_trend
+
+    try:
+        run = result.get("run")
+        if run and run.get("window"):
+            first = date.fromisoformat(run["window"]["start_date"])
+            last = date.fromisoformat(run["window"]["end_date"])
+            days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+            result["trend"] = update_trend(settings, days)
+        else:
+            result["trend"] = {"status": "skipped", "code": "collection_not_finished"}
+    except Exception:
+        result["trend"] = {"status": "failed", "code": "trend_update_unavailable"}
     # No collection mutex or SQLite transaction is held during remote model calls.
     from sleepscape.services.sleep_analysis import run_analysis
 

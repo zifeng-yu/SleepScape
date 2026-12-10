@@ -218,6 +218,7 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 | `/api/v1/nights/{D}` | `cards/sleep/stages/activities/load_comparison/is_provisional`；无该来源日Garmin记录且回退窗口无环境记录时返回404；缺睡眠但有环境记录可展示`environment_only`详情 |
 | `/api/v1/nights/{D}/timeline` | `window/series/events/stages`；from/to成对、带时区，最多48小时，每序列2—2000点上限 |
 | `/api/v1/status` | 资源尝试/成功、脱敏错误、暂停时间、能力、存储计数及本地备份状态 |
+| `/api/v1/trend` | 1—131日滚动窗口（默认131），`end`默认最新睡眠归属日；返回每日核心指标、非运动清醒派生值、`segments_state`与观察性免责声明 |
 
 睡眠摘要优先`sleep`再`sleep_summaries`；昨夜HRV优先`hrv`再`hrv_summaries`。回退保留来源标记，不把多来源重复求和。
 时间轴优先睡眠窗口前后各1小时；窗口不可用时回退前日18:00至当日12:00并标原因，不把回退窗口当真实睡眠。
@@ -233,6 +234,18 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 
 页面查询只读，浏览器同源写入仅限晨起睡感，响应不缓存；应用HTTP Basic校验私有PBKDF2哈希，Caddy保留Authorization。HTTPS认证后可签发`__Host-sleepscape_session`：固定30天（2592000秒）、Secure、HttpOnly、SameSite=Lax、Path=/、无Domain；使用到期时间、随机nonce和HMAC签名，不含密码或健康数据。签名绑定当前私有密码记录，重启不失效，改密码记录立即失效；到期或篡改拒绝认证，访问不滑动续期。显式Authorization优先校验，设备POST不接受浏览器Cookie授权。
 未设密码仅允许本机直接访问，远程健康数据请求需要HTTPS；`/health`不含健康数据。`/docs`始终关闭，debug仅可开放受保护的`/openapi.json`，默认关闭，不加载CDN；云端TLS与代理验收单独记录。
+
+## 生理趋势视图合同
+
+第四看板`生理趋势`用一张共享时间轴的四面板图展示每日核心指标：心率（静息、睡眠、非运动清醒）、自主神经（HRV、压力）、睡眠恢复（睡眠评分、身体电量充电）、运动负荷上下文（日训练负荷、跑步公里）。细线为每日值，粗线为7日移动平均；缺失留空不连线、不补零、不插值。悬停另示上下文字段：觉醒次数（恢复面板）、跑步均心与配速（负荷面板），不占主线。视图不含病名、诊断或事件标注，常驻“观察性时间关联，非因果证明；非诊断或治疗建议”免责声明。
+
+原生指标复用既有标准化仓库：静息心率取`daily_summary.resting_heart_rate_or_minimum`（回退`daily_summary_legacy.resting_heart_rate`），睡眠心率/评分取`sleep`，HRV取`hrv_daily.night_average_ms`，压力取`daily_summary.average_stress`（回退`stress_daily`），身体电量充电取`daily_summary.body_battery_charged`，负荷/跑量按当日活动`training_load`/`distance_meters`汇总。睡眠摘要优先`sleep`再`sleep_summaries`，同来源不重复求和。
+
+唯一新增持久化是可选派生表`daily_hr_segments`（每日一行：full/sleep/awake/exercise/nonexercise的均值与点数、`computed_at`、`input_hash`）。分段口径为纯计算`domain/hr_segments.py`：睡眠窗口优先，运动窗口只从清醒点中剔除，故`sleep_n + exercise_n + nonexercise_n = full_n`；均值为保留样本的简单平均，不按时间加权。该表由`trend-prepare`先备份/恢复核验后显式建立，日任务在释放采集锁后按窗口更新，`trend-backfill`从已采集记录显式回填；GET/doctor/普通启动不迁移、不联网。未初始化时`segments_state="not_initialized"`，仅非运动清醒序列缺失，其余指标照常展示。非运动清醒覆盖依赖逐点`heart_rate`采集范围；缺样日保留缺口，不以静息心率冒充。
+
+响应沿用只读API共同字段`contract_version="1"`、`timezone`、`generated_at`、`data_as_of`、`quality`；`quality`在派生表未初始化时含`trend_segments_not_initialized`。看板起始日同样裁剪趋势窗口；无当日汇总时负荷/跑量记为缺失而非0，符合“零负荷不等于证明休息”的口径。`window.days`为裁剪后实际返回天数。趋势日序列的标签、单位、颜色与面板归属在`web/static/trend-chart.js`的面板配置维护，与`domain/metrics.py`的分钟级时间轴注册表分开，两者不混用、不重复定义同一指标。
+
+演示与浏览器回归使用合成数据并确认`demo=true`；真实健康数值不进入测试、截图或版本库。
 
 ## 备份状态合同
 

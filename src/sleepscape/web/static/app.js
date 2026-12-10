@@ -22,6 +22,7 @@ import { configureMetrics, validPreferenceID, metricItems, defaultVisible, metri
 import { environmentPanel, environmentStatusPanel } from "./environment.js";
 import { disposeEventAudio, eventsPanel as renderEventsPanel, revealEvent } from "./events.js";
 import { dailyStatusPanel } from "./daily.js";
+import { trendView } from "./trend.js";
 import { reportSummary } from "./report.js";
 import { maintenanceStatusPanel } from "./maintenance.js";
 import {
@@ -77,7 +78,7 @@ function historyDate(date) {
 
 function readURL() {
     const params = new URLSearchParams(location.search);
-    state.view = ["night", "history", "status"].includes(params.get("view"))
+    state.view = ["night", "history", "status", "trend"].includes(params.get("view"))
         ? params.get("view")
         : "night";
     state.date = validDate(params.get("date")) ? params.get("date") : null;
@@ -171,6 +172,11 @@ async function loadView(refreshStatus = false) {
             "数据状态",
             "查看采集进度、可用字段与数据新鲜度。",
         ],
+        trend: [
+            "PHYSIOLOGICAL TREND",
+            "生理趋势",
+            "核心生理指标与运动负荷的每日趋势。",
+        ],
     };
     ["#page-eyebrow", "#page-title", "#page-subtitle"].forEach(
         (selector, i) => {
@@ -243,6 +249,10 @@ async function loadView(refreshStatus = false) {
         }
         if (state.view === "history") {
             await loadHistory(generation);
+            return;
+        }
+        if (state.view === "trend") {
+            await loadTrend(generation);
             return;
         }
         state.mode = state.pendingWindow ? "custom" : "night";
@@ -990,6 +1000,18 @@ async function loadHistory(generation) {
         (item) => !dashboardStartDate() || item.date >= dashboardStartDate(),
     );
     renderHistory(items, result.review, start, !result.next_cursor);
+}
+async function loadTrend(generation) {
+    let data;
+    try {
+        data = await api("trend?days=131", state.abort.signal);
+    } catch (error) {
+        if (error.name === "AbortError" || generation !== state.generation) return;
+        content.replaceChildren(empty("生理趋势暂不可用", errorText(error)));
+        return;
+    }
+    if (generation !== state.generation) return;
+    content.replaceChildren(trendView(data));
 }
 function renderHistory(items, review, start, completePage) {
     const controls = el("div", "history-controls"),

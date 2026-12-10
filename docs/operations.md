@@ -142,6 +142,20 @@ uv run --locked sleepscape sleep-analyze --live
 
 取得复盘及可选晨起睡感的授权后，在生产私有配置启用 `SLEEPSCAPE_LLM_REVIEW_ENABLED=true`，沿用已配置的模型与自动分析开关。等原 09:00 日任务执行，核对逐夜及 `review` 结果，再到历史页选择截止日查看正文。停用时关闭复盘开关，保留报告、尝试和备份。已核验的同来源手动试读须先备份并通过临时恢复核验，再显式登记重读；登记和回读均不消耗模型额度。[定时发布记录](verification.md#定时报告自然发布2026-12-02)
 
+## 生理趋势派生表
+
+第四看板`生理趋势`的原生指标复用既有采集；仅非运动清醒心率需要可选派生表。新机器或从未启用该表的库，先核验备份及临时恢复，再显式初始化：
+
+```sh
+uv run --locked sleepscape trend-prepare
+# 从已采集记录回填指定窗口（不联网）；逐点心率缺失日保留缺口：
+uv run --locked sleepscape trend-backfill --start 2026-08-01 --end 2026-12-09
+```
+
+`trend-prepare`重复运行返回`already_initialized`。日任务在采集结束并释放采集锁后自动更新窗口内各日的分段；未初始化时跳过，不影响采集、完整性检查或报告。`trend-backfill`只读取已入库的逐点心率、睡眠窗口与活动窗口，不访问Garmin；若历史逐点心率不足，先用既有`garmin-collect`补采对应窗口，再回填。GET/doctor不建表、不联网。
+
+看板入口`/sleep?view=trend`，默认最近131天滚动窗口，每日随采集更新；设置看板起始日时窗口同样裁剪。无当日汇总时负荷/跑量显示缺失而非0。视图为观察性趋势，不含病名或诊断；非运动清醒覆盖取决于逐点心率采集范围，缺样日留空。合成演示与浏览器回归见`make browser-check`。
+
 ## 模型配置与连接核验
 
 新机器或轮换凭据时，在私有 `.env` 设置模型地址，并将 Key 保存到 `SLEEPSCAPE_LLM_KEY_FILE` 指定的普通文件，目录 700、文件 600，路径不得经过符号链接。现有机器可沿用私有配置。公开的模型映射和请求模式维护在 [models.toml](../configs/models.toml)，构建时随包分发。可选模式、配置优先级及供应商使用范围见[模型方案](plans/models.md)。

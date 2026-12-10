@@ -54,7 +54,8 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 | 日任务与模型 | `services/daily.py` 协调采集结束后的本地复查和报告处理。`model_call.py` 监督限时子进程，`model_health.py` 负责显式合成探针。模型协议、配置、投影及审计见[模型层方案](plans/models.md#参考与分层)。 |
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |
-| 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。 |
+| 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。`trend.js` 与 `trend-chart.js` 渲染第四看板四面板每日趋势。 |
+| 生理趋势 | `domain/hr_segments.py` 纯分段计算，`storage/trend.py` 可选派生表，`services/trend.py` 只读投影与显式维护。原生指标复用既有标准化记录；GET 不迁移、不联网，日任务在采集锁外更新派生值。 |
 
 ## 存储和运行边界
 

@@ -192,6 +192,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         return metric_registry()
 
+    @app.get("/api/v1/trend")
+    def trend(
+        end: date | None = None,
+        days: Annotated[int, Query(ge=1, le=131)] = 131,
+    ):
+        from sleepscape.services.trend import trend_view
+
+        if end is not None:
+            _day(end)
+        return {**_query(trend_view, settings, end, days), "demo": settings.demo}
+
     @app.get("/api/v1/environment/timeline")
     def environment_timeline_view(
         start: Annotated[datetime, Query(alias="from")],

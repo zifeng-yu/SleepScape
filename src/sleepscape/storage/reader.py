@@ -106,9 +106,10 @@ class DashboardReader:
     def present(self) -> bool:
         return self.connection is not None
 
-    def summaries(self, start: date, end: date) -> list[dict]:
+    def summaries(self, start: date, end: date, maximum: int = 123) -> list[dict]:
         # Public history is at most 92 days; the first displayed day needs 31 older days.
-        validate_dates(start, end)
+        # The physiological trend view uses a bounded 131-day rolling window.
+        validate_dates(start, end, maximum)
         placeholders = ",".join("?" for _ in SUMMARY_KINDS)
         return _records(
             self._query(

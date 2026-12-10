@@ -13,8 +13,10 @@ from sleepscape.app import create_app
 from sleepscape.config import Settings
 from sleepscape.domain.environment import EnvironmentBatch, MeasurementProfile
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
+from sleepscape.services.trend import update_trend
 from sleepscape.storage import Repository
 from sleepscape.storage import environment as environment_storage
+from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.environment_index import migrate_index, rebuild_index
 from sleepscape.storage.morning_feeling import migrate as migrate_morning_feeling
 
@@ -421,4 +423,6 @@ if __name__ == "__main__":
         )
         # Seed only the disposable fixture schema; backup state has its own scenarios.
         migrate_morning_feeling(settings.data_dir)
+        trend_storage.migrate(settings.data_dir)
+        update_trend(settings, [END - timedelta(days=1), END])
         uvicorn.run(create_app(settings), host="127.0.0.1", port=8766, access_log=False)

@@ -89,6 +89,12 @@ def main() -> None:
     readiness.add_argument("--read-only", action="store_true", help="只计算，不保存检查记录或迁移")
     commands.add_parser("sleep-analysis-prepare", help="验证备份后显式建立报告表，不调用模型")
     commands.add_parser("sleep-review-prepare", help="验证备份后显式建立七日复盘表，不调用模型")
+    commands.add_parser("trend-prepare", help="核验备份后显式建立每日心率分段派生表；不联网")
+    trend_backfill = commands.add_parser(
+        "trend-backfill", help="从已采集记录显式回填每日心率分段；不联网"
+    )
+    trend_backfill.add_argument("--start", type=date.fromisoformat, required=True)
+    trend_backfill.add_argument("--end", type=date.fromisoformat, required=True)
     analysis = commands.add_parser("sleep-analyze", help="按资格与预算生成尚未发布的睡眠报告")
     analysis.add_argument("--date", type=date.fromisoformat, help="睡眠归属日，必须在配置N日内")
     analysis.add_argument(
@@ -209,6 +215,28 @@ def main() -> None:
         except (ReviewStorageError, StorageReadError, BackupError, CapacityError) as exc:
             emit({"status": "failed", "code": getattr(exc, "code", str(exc))})
             raise SystemExit(1) from None
+        return
+
+    if args.command in {"trend-prepare", "trend-backfill"}:
+        from sleepscape.services.trend import backfill_trend, prepare_trend
+        from sleepscape.storage.reader import StorageReadError
+        from sleepscape.storage.trend import TrendStorageError
+        from sleepscape.storage.usage import CapacityError
+
+        try:
+            result = (
+                prepare_trend(settings)
+                if args.command == "trend-prepare"
+                else backfill_trend(settings, args.start, args.end)
+            )
+            emit(result)
+        except (TrendStorageError, StorageReadError, BackupError, CapacityError) as exc:
+            emit({"status": "failed", "code": getattr(exc, "code", str(exc))})
+            raise SystemExit(1) from None
+        except ValueError:
+            parser.error("invalid_trend_window")
+        if result["status"] not in {"initialized", "already_initialized", "updated"}:
+            raise SystemExit(1)
         return
 
     if args.command in {"sleep-analysis-prepare", "sleep-analyze"}:
