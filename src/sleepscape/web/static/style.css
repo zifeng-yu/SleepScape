@@ -2177,6 +2177,7 @@ main {
 .trend-title { font-size: 15px; font-weight: 600; fill: #1f2933; letter-spacing: 0; }
 .trend-note { font-size: 11.5px; font-weight: 400; fill: #8b94a3; }
 .trend-legend { font-size: 12px; font-weight: 400; fill: #4a5568; }
+.trend-delta { font-size: 11px; fill: #8b94a3; }
 .trend-axis { font-size: 11px; font-weight: 400; fill: #8b94a3; }
 .trend-grid { stroke: #edf0f2; stroke-width: 1; }
 .trend-axis-line { stroke: #d7dce3; stroke-width: 1; }

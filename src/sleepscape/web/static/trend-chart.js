@@ -71,21 +71,40 @@ function movingAverage(values, window = 7) {
     });
 }
 
+function trendStat(values) {
+    const ma = movingAverage(values);
+    let first = null;
+    let last = null;
+    for (const value of ma) {
+        if (finite(value)) {
+            if (first === null) first = value;
+            last = value;
+        }
+    }
+    if (first === null || last === null) return { arrow: "→", text: "—" };
+    const delta = Math.round((last - first) * 10) / 10;
+    const arrow = delta > 0.5 ? "↑" : delta < -0.5 ? "↓" : "→";
+    return { arrow, text: delta > 0 ? `+${delta}` : `${delta}` };
+}
+
 function range(values) {
     const present = values.filter(finite);
     if (!present.length) return { min: 0, max: 1, ticks: [0, 1] };
-    let low = Math.min(...present);
-    let high = Math.max(...present);
-    const padding = Math.max(1, (high - low) * 0.12);
-    low -= padding;
-    high += padding;
+    const low0 = Math.min(...present);
+    const high0 = Math.max(...present);
+    const padding = Math.max(0.5, (high0 - low0) * 0.06);
+    let low = low0 - padding;
+    const high = high0 + padding;
     if (present.every((value) => value >= 0)) low = Math.max(0, low);
-    const step = Math.max(1, Math.round((high - low) / 5));
-    const min = Math.floor(low / step) * step;
-    const max = Math.ceil(high / step) * step;
+    const span = Math.max(high - low, 1);
+    const magnitude = 10 ** Math.floor(Math.log10(span / 4));
+    const normalized = span / 4 / magnitude;
+    const step = ([1, 2, 2.5, 5, 10].find((s) => s >= normalized) || 10) * magnitude;
     const ticks = [];
-    for (let value = min; value <= max; value += step) ticks.push(value);
-    return { min, max: max > min ? max : min + step, ticks };
+    for (let value = Math.ceil(low / step) * step; value <= high + step / 100; value += step) {
+        ticks.push(Math.round(value * 100) / 100);
+    }
+    return { min: low, max: high > low ? high : low + step, ticks };
 }
 
 function pathFor(values, xOf, yOf, color, width, opacity) {
@@ -142,15 +161,19 @@ function buildPanel(cfg, days, xOf, dateOf) {
     const title = svgEl("text", { x: LEFT, y: 28, class: "trend-title" });
     title.textContent = cfg.title;
     const note = svgEl("text", { x: LEFT, y: 48, class: "trend-note" });
-    note.textContent = `${cfg.note} · 细线每日值，粗线7日移动平均`;
+    note.textContent = `${cfg.note} · 细线每日值，粗线7日移动平均 · 图例箭头=窗口首尾7日均值变化`;
     svg.append(title, note);
 
-    const offsets = cfg.series.length >= 3 ? [LEFT, 330, 590] : [LEFT, 330];
+    const offsets = cfg.series.length >= 3 ? [LEFT, 350, 630] : [LEFT, 350];
     cfg.series.forEach((series, index) => {
-        const x0 = offsets[index] ?? LEFT + index * 260;
+        const x0 = offsets[index] ?? LEFT + index * 280;
         svg.append(svgEl("line", { x1: x0, y1: TOP - 18, x2: x0 + 22, y2: TOP - 18, stroke: series.color, "stroke-width": 2 }));
         const label = svgEl("text", { x: x0 + 28, y: TOP - 14, class: "trend-legend" });
         label.textContent = series.label;
+        const stat = trendStat(days.map((day) => day[series.key]));
+        const delta = svgEl("tspan", { class: "trend-delta", dx: 6 });
+        delta.textContent = `${stat.arrow} ${stat.text}`;
+        label.append(delta);
         svg.append(label);
     });
 

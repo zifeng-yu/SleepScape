@@ -17,6 +17,7 @@ test("four neutral panels render with disclaimer and no diagnosis or event marke
     for (const title of ["心率 (bpm)", "自主神经", "睡眠恢复 (points)", "运动负荷"]) {
         await expect(page.locator(".trend-title", { hasText: title })).toHaveCount(1);
     }
+    await expect(page.locator(".trend-legend").first()).toContainText(/[↑↓→]/);
     await expect(page.locator(".trend-disclaimer")).toContainText("非因果");
     await expect(page.locator(".trend-disclaimer")).toContainText("非诊断");
     const body = await page.locator("body").innerText();
