@@ -138,7 +138,7 @@ function buildPanel(cfg, days, xOf, dateOf) {
         ? (value) => TOP + ((right.max - value) / (right.max - right.min)) * HEIGHT
         : yLeft;
 
-    svg.append(svgEl("rect", { x: 0, y: 0, width: 1440, height: TOP + HEIGHT + 46, fill: "#fffdf9" }));
+    svg.append(svgEl("rect", { x: 0, y: 0, width: 1440, height: TOP + HEIGHT + 46, fill: "#ffffff" }));
     const title = svgEl("text", { x: LEFT, y: 28, class: "trend-title" });
     title.textContent = cfg.title;
     const note = svgEl("text", { x: LEFT, y: 48, class: "trend-note" });
@@ -148,7 +148,7 @@ function buildPanel(cfg, days, xOf, dateOf) {
     const offsets = cfg.series.length >= 3 ? [LEFT, 330, 590] : [LEFT, 330];
     cfg.series.forEach((series, index) => {
         const x0 = offsets[index] ?? LEFT + index * 260;
-        svg.append(svgEl("line", { x1: x0, y1: TOP - 18, x2: x0 + 22, y2: TOP - 18, stroke: series.color, "stroke-width": 2.4 }));
+        svg.append(svgEl("line", { x1: x0, y1: TOP - 18, x2: x0 + 22, y2: TOP - 18, stroke: series.color, "stroke-width": 2 }));
         const label = svgEl("text", { x: x0 + 28, y: TOP - 14, class: "trend-legend" });
         label.textContent = series.label;
         svg.append(label);
@@ -201,8 +201,8 @@ function buildPanel(cfg, days, xOf, dateOf) {
         const values = days.map((day) => day[series.key]);
         averages[series.key] = movingAverage(values);
         const yOf = series.axis === "right" ? yRight : yLeft;
-        svg.append(...pathFor(values, xOf, yOf, series.color, 1.1, 0.45));
-        svg.append(...pathFor(averages[series.key], xOf, yOf, series.color, 2.4, 0.95));
+        svg.append(...pathFor(values, xOf, yOf, series.color, 1, 0.35));
+        svg.append(...pathFor(averages[series.key], xOf, yOf, series.color, 2, 0.95));
     }
 
     const cross = svgEl("line", { x1: 0, y1: TOP, x2: 0, y2: TOP + HEIGHT, class: "trend-cross", style: "display:none" });

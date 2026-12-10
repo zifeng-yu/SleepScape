@@ -2171,26 +2171,26 @@ main {
 .trend-view { display: flex; flex-direction: column; gap: 14px; }
 .trend-window { margin: 0; font-size: 13px; color: var(--muted); }
 .trend-disclaimer { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
-.trend-panels { display: flex; flex-direction: column; gap: 18px; }
-.trend-card { position: relative; padding: 8px; margin-bottom: 0; }
-.trend-card svg { display: block; width: 100%; height: auto; }
-.trend-title { font-size: 18px; font-weight: 650; fill: #1f2933; }
-.trend-note { font-size: 12px; fill: #6b7280; }
-.trend-legend { font-size: 12.5px; fill: #3f4a56; }
-.trend-axis { font-size: 11.5px; fill: #6b7280; }
-.trend-grid { stroke: #e8e5de; stroke-width: 1; }
-.trend-axis-line { stroke: #b9b2a4; stroke-width: 1.2; }
-.trend-cross { stroke: #1f2933; stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
+.trend-panels { display: flex; flex-direction: column; gap: 20px; }
+.trend-card { position: relative; padding: 12px 14px; margin-bottom: 0; }
+.trend-card svg { display: block; width: 100%; height: auto; stroke: none; }
+.trend-title { font-size: 15px; font-weight: 600; fill: #1f2933; letter-spacing: 0; }
+.trend-note { font-size: 11.5px; font-weight: 400; fill: #8b94a3; }
+.trend-legend { font-size: 12px; font-weight: 400; fill: #4a5568; }
+.trend-axis { font-size: 11px; font-weight: 400; fill: #8b94a3; }
+.trend-grid { stroke: #edf0f2; stroke-width: 1; }
+.trend-axis-line { stroke: #d7dce3; stroke-width: 1; }
+.trend-cross { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 .trend-tooltip {
     position: absolute; z-index: 2; pointer-events: none; min-width: 220px;
-    background: #fffdf9; border: 1px solid #d9d4c8; border-radius: 10px;
+    background: #fff; border: 1px solid #d8dee6; border-radius: 10px;
     padding: 9px 11px; font-size: 12.5px; line-height: 1.55;
     box-shadow: 0 8px 22px rgba(31, 41, 51, .15);
     transform: translate(-50%, -100%); white-space: nowrap;
 }
 .trend-tooltip b { display: block; margin-bottom: 4px; }
 .trend-tooltip-row { display: flex; justify-content: space-between; gap: 18px; }
-.trend-tooltip-context { color: var(--muted); margin-top: 3px; padding-top: 4px; border-top: 1px dashed #e7e3da; }
+.trend-tooltip-context { color: var(--muted); margin-top: 3px; padding-top: 4px; border-top: 1px dashed #e5e9f0; }
 .trend-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 @media (max-width: 720px) {
     .trend-tooltip { min-width: 180px; font-size: 12px; }
