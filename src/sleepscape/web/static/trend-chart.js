@@ -73,18 +73,26 @@ function movingAverage(values, window = 7) {
 
 function trendStat(values) {
     const ma = movingAverage(values);
-    let first = null;
-    let last = null;
-    for (const value of ma) {
-        if (finite(value)) {
-            if (first === null) first = value;
-            last = value;
+    let end = null;
+    let endIndex = -1;
+    for (let i = ma.length - 1; i >= 0; i--) {
+        if (finite(ma[i])) {
+            end = ma[i];
+            endIndex = i;
+            break;
         }
     }
-    if (first === null || last === null) return { arrow: "→", text: "—" };
-    const delta = Math.round((last - first) * 10) / 10;
-    const arrow = delta > 0.5 ? "↑" : delta < -0.5 ? "↓" : "→";
-    return { arrow, text: delta > 0 ? `+${delta}` : `${delta}` };
+    if (end === null) return { delta: null, dir: "flat", endIndex: -1 };
+    let base = end;
+    for (let i = Math.max(0, endIndex - 7); i >= 0; i--) {
+        if (finite(ma[i])) {
+            base = ma[i];
+            break;
+        }
+    }
+    const delta = Math.round((end - base) * 10) / 10;
+    const dir = delta > 0.5 ? "up" : delta < -0.5 ? "down" : "flat";
+    return { delta, dir, endIndex };
 }
 
 function range(values) {
@@ -161,19 +169,15 @@ function buildPanel(cfg, days, xOf, dateOf) {
     const title = svgEl("text", { x: LEFT, y: 28, class: "trend-title" });
     title.textContent = cfg.title;
     const note = svgEl("text", { x: LEFT, y: 48, class: "trend-note" });
-    note.textContent = `${cfg.note} · 细线每日值，粗线7日移动平均 · 图例箭头=窗口首尾7日均值变化`;
+    note.textContent = `${cfg.note} · 细线每日值，粗线7日移动平均 · 线端箭头=近7日vs前7日均值变化`;
     svg.append(title, note);
 
-    const offsets = cfg.series.length >= 3 ? [LEFT, 350, 630] : [LEFT, 350];
+    const offsets = cfg.series.length >= 3 ? [LEFT, 330, 590] : [LEFT, 330];
     cfg.series.forEach((series, index) => {
-        const x0 = offsets[index] ?? LEFT + index * 280;
+        const x0 = offsets[index] ?? LEFT + index * 260;
         svg.append(svgEl("line", { x1: x0, y1: TOP - 18, x2: x0 + 22, y2: TOP - 18, stroke: series.color, "stroke-width": 2 }));
         const label = svgEl("text", { x: x0 + 28, y: TOP - 14, class: "trend-legend" });
         label.textContent = series.label;
-        const stat = trendStat(days.map((day) => day[series.key]));
-        const delta = svgEl("tspan", { class: "trend-delta", dx: 6 });
-        delta.textContent = `${stat.arrow} ${stat.text}`;
-        label.append(delta);
         svg.append(label);
     });
 
@@ -226,6 +230,18 @@ function buildPanel(cfg, days, xOf, dateOf) {
         const yOf = series.axis === "right" ? yRight : yLeft;
         svg.append(...pathFor(values, xOf, yOf, series.color, 1, 0.35));
         svg.append(...pathFor(averages[series.key], xOf, yOf, series.color, 2, 0.95));
+        const stat = trendStat(values);
+        if (stat.endIndex >= 0) {
+            const x = xOf(stat.endIndex);
+            const y = yOf(averages[series.key][stat.endIndex]);
+            const d =
+                stat.dir === "up"
+                    ? `M ${x + 3} ${y + 3} L ${x + 8} ${y - 3} L ${x + 13} ${y + 3}`
+                    : stat.dir === "down"
+                      ? `M ${x + 3} ${y - 3} L ${x + 8} ${y + 3} L ${x + 13} ${y - 3}`
+                      : `M ${x + 4} ${y - 4} L ${x + 10} ${y} L ${x + 4} ${y + 4}`;
+            svg.append(svgEl("path", { class: "trend-end-arrow", d, stroke: series.color }));
+        }
     }
 
     const cross = svgEl("line", { x1: 0, y1: TOP, x2: 0, y2: TOP + HEIGHT, class: "trend-cross", style: "display:none" });
