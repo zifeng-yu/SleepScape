@@ -58,14 +58,3 @@ def daily_segments(points, sleep_windows, activity_windows) -> dict:
         "nonexercise_avg": _average(still),
         "nonexercise_n": len(still),
     }
-
-
-def trailing_average(values: list[float | None], window: int = 7) -> list[float | None]:
-    """Trailing mean of the available values in the last ``window`` entries."""
-    result = []
-    for index in range(len(values)):
-        sample = [
-            value for value in values[max(0, index - window + 1) : index + 1] if value is not None
-        ]
-        result.append(round(mean(sample), 1) if sample else None)
-    return result

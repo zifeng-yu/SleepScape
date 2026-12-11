@@ -2169,23 +2169,24 @@ main {
 
 /* Physiological trend view */
 .trend-view { display: flex; flex-direction: column; gap: 14px; }
-.trend-window { margin: 0; font-size: 13px; color: var(--muted); }
-.trend-disclaimer { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.trend-window, .trend-disclaimer { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.6; }
 .trend-panels { display: flex; flex-direction: column; gap: 20px; }
-.trend-card { position: relative; padding: 12px 14px; margin-bottom: 0; }
-.trend-card svg { display: block; width: 100%; height: auto; stroke: none; }
-.trend-title { font-size: 15px; font-weight: 600; fill: #1f2933; letter-spacing: 0; }
-.trend-note { font-size: 11.5px; font-weight: 400; fill: #8b94a3; }
-.trend-legend { font-size: 12px; font-weight: 400; fill: #4a5568; }
+.trend-card { position: relative; padding: clamp(12px, 2vw, 24px); margin-bottom: 0; }
+.trend-card svg { display: block; width: 100%; stroke: none; }
+.trend-title { margin: 0 0 6px; font-size: 20px; line-height: 1.4; }
+.trend-note { margin: 0; font-size: 15px; line-height: 1.6; color: var(--muted); }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 4px; font-size: 16px; }
+.trend-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.trend-legend span::before { content: ""; width: 18px; height: 3px; background: var(--series-color); }
 .trend-end-arrow { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.trend-axis { font-size: 11px; font-weight: 400; fill: #8b94a3; }
+.trend-axis { font-size: 14px; font-weight: 400; fill: #475569; }
 .trend-grid { stroke: #edf0f2; stroke-width: 1; }
 .trend-axis-line { stroke: #d7dce3; stroke-width: 1; }
 .trend-cross { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 .trend-tooltip {
     position: absolute; z-index: 2; pointer-events: none; min-width: 220px;
     background: #fff; border: 1px solid #d8dee6; border-radius: 10px;
-    padding: 9px 11px; font-size: 12.5px; line-height: 1.55;
+    padding: 9px 11px; font-size: 15px; line-height: 1.55;
     box-shadow: 0 8px 22px rgba(31, 41, 51, .15);
     transform: translate(-50%, -100%); white-space: nowrap;
 }
@@ -2194,5 +2195,5 @@ main {
 .trend-tooltip-context { color: var(--muted); margin-top: 3px; padding-top: 4px; border-top: 1px dashed #e5e9f0; }
 .trend-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 @media (max-width: 720px) {
-    .trend-tooltip { min-width: 180px; font-size: 12px; }
+    .trend-tooltip { min-width: 0; font-size: 14px; }
 }

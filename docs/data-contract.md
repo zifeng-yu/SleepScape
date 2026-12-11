@@ -239,11 +239,11 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 
 第四看板`生理趋势`用一张共享时间轴的四面板图展示每日核心指标：心率（静息、睡眠、非运动清醒）、自主神经（HRV、压力）、睡眠恢复（睡眠评分、身体电量充电）、运动负荷（日训练负荷、跑步公里；背景参考面板，非核心信号）。细线为每日值，粗线为7日移动平均；缺失留空不连线、不补零、不插值。纵轴按窗口数据范围自适应（留白约6%），放大可读幅度。每条序列的7日均线**右端**画单个方向箭头（chevron ↑/↓/→，死区0.5），统计口径为**近7日均值 vs 前7日均值**；每序列仅一个箭头、不附数字标签，不在折线上密集标注。悬停另示背景字段：觉醒次数（恢复面板）、跑步均心与配速（负荷面板），不占主线。视图不含病名、诊断或事件标注，常驻“观察性时间关联，非因果证明；非诊断或治疗建议”免责声明。
 
-原生指标复用既有标准化仓库：静息心率取`daily_summary.resting_heart_rate_or_minimum`（回退`daily_summary_legacy.resting_heart_rate`），睡眠心率/评分取`sleep`，HRV取`hrv_daily.night_average_ms`，压力取`daily_summary.average_stress`（回退`stress_daily`），身体电量充电取`daily_summary.body_battery_charged`，负荷/跑量按当日活动`training_load`/`distance_meters`汇总。睡眠摘要优先`sleep`再`sleep_summaries`，同来源不重复求和。
+静息心率按来源日取正值，优先使用 `daily_summary_legacy.resting_heart_rate`，缺失时使用 `heart_rate_daily.resting_bpm`。09:00 的当日心率请求已采集 Garmin 的 `restingHeartRate`。可能回退到日最低值的 `heartRate.restingValue` 只保留在标准化记录中。睡眠心率/评分取`sleep`，HRV取`hrv_daily.night_average_ms`，压力取`daily_summary.average_stress`（回退`stress_daily`），身体电量充电取`daily_summary.body_battery_charged`，负荷/跑量按当日活动`training_load`/`distance_meters`汇总。睡眠摘要优先`sleep`再`sleep_summaries`，同来源不重复求和。
 
-唯一新增持久化是可选派生表`daily_hr_segments`（每日一行：full/sleep/awake/exercise/nonexercise的均值与点数、`computed_at`、`input_hash`）。分段口径为纯计算`domain/hr_segments.py`：睡眠窗口优先，运动窗口只从清醒点中剔除，故`sleep_n + exercise_n + nonexercise_n = full_n`；均值为保留样本的简单平均，不按时间加权。该表由`trend-prepare`先备份/恢复核验后显式建立，日任务在释放采集锁后按窗口更新，`trend-backfill`从已采集记录显式回填；GET/doctor/普通启动不迁移、不联网。未初始化时`segments_state="not_initialized"`，仅非运动清醒序列缺失，其余指标照常展示。非运动清醒覆盖依赖逐点`heart_rate`采集范围；缺样日保留缺口，不以静息心率冒充。
+唯一新增持久化是可选派生表`daily_hr_segments`（每日一行：full/sleep/awake/exercise/nonexercise的均值与点数、`computed_at`、`input_hash`）。分段口径为纯计算`domain/hr_segments.py`：睡眠窗口优先，运动窗口只从清醒点中剔除，故`sleep_n + exercise_n + nonexercise_n = full_n`；均值为保留样本的简单平均，不按时间加权。该表由`trend-prepare`先备份/恢复核验后显式建立，日任务在释放采集锁后按窗口更新，`trend-backfill`从已采集记录显式回填；GET/doctor/普通启动不迁移、不联网。未初始化时`segments_state="not_initialized"`，仅非运动清醒序列缺失，其余指标照常展示。非运动清醒只展示已结束的本地自然日，要求该日心率在日末后重新采入并已重算分段。当日及尚未完成上述更新的日期，日值、点数和对应均线点均留空。非运动清醒覆盖依赖逐点`heart_rate`采集范围；缺样日保留缺口，不以静息心率冒充。
 
-响应沿用只读API共同字段`contract_version="1"`、`timezone`、`generated_at`、`data_as_of`、`quality`；`quality`在派生表未初始化时含`trend_segments_not_initialized`。看板起始日同样裁剪趋势窗口；无当日汇总时负荷/跑量记为缺失而非0，符合“零负荷不等于证明休息”的口径。`window.days`为裁剪后实际返回天数。趋势日序列的标签、单位、颜色与面板归属在`web/static/trend-chart.js`的面板配置维护，与`domain/metrics.py`的分钟级时间轴注册表分开，两者不混用、不重复定义同一指标。
+响应沿用只读API共同字段`contract_version="1"`、`timezone`、`generated_at`、`data_as_of`、`quality`；`quality`在派生表未初始化时含`trend_segments_not_initialized`。看板起始日同样裁剪趋势窗口；仅有晨起电量或缺少全天汇总时，缺乏活动记录的负荷/跑量保留缺失，符合“零负荷不等于证明休息”的口径。`window.days`为裁剪后实际返回天数。趋势日序列的标签、单位、颜色与面板归属在`web/static/trend-chart.js`的面板配置维护，与`domain/metrics.py`的分钟级时间轴注册表分开，两者不混用、不重复定义同一指标。
 
 演示与浏览器回归使用合成数据并确认`demo=true`；真实健康数值不进入测试、截图或版本库。
 

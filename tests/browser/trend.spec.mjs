@@ -29,20 +29,36 @@ test("four neutral panels render with disclaimer and no diagnosis or event marke
 
 test("hover reveals a safe tooltip with raw and 7-day values", async ({ page }) => {
     await openTrend(page);
-    const box = await page.locator(".trend-card svg").first().boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator(".trend-plot-area").first().hover();
     const tooltip = page.locator(".trend-tooltip").first();
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toContainText("7日");
     expect(await tooltip.locator("img,script,iframe").count()).toBe(0);
     for (const [index, label] of [[2, "觉醒次数"], [3, "跑步均心"], [3, "配速 min/km"]]) {
         const card = page.locator(".trend-card").nth(index);
-        await card.scrollIntoViewIfNeeded();
-        const panel = await card.locator("svg").boundingBox();
-        await page.mouse.move(panel.x + panel.width / 2, panel.y + panel.height / 2);
+        await card.locator(".trend-plot-area").hover();
         await expect(card.locator(".trend-tooltip")).toBeVisible();
         await expect(card.locator(".trend-tooltip")).toContainText(label);
     }
+});
+
+test("a withheld non-exercise day has no daily value or moving average", async ({ page }) => {
+    await page.route("**/api/v1/trend*", async (route) => {
+        const response = await route.fetch();
+        const payload = await response.json();
+        for (const day of payload.days) day.nonexercise_hr = null;
+        payload.days.at(-2).nonexercise_hr = 70;
+        await route.fulfill({ response, json: payload });
+    });
+    await openTrend(page);
+    const card = page.locator(".trend-card").first();
+    await expect(card.locator("circle.trend-series").first()).toBeVisible();
+    const plot = card.locator(".trend-plot-area");
+    await plot.scrollIntoViewIfNeeded();
+    const box = await plot.boundingBox();
+    await plot.hover({ position: { x: box.width - 1, y: box.height / 2 } });
+    const row = card.locator(".trend-tooltip-row").filter({ hasText: "非运动清醒" });
+    await expect(row).toContainText("—（7日 —）");
 });
 
 test("uninitialized derived segments degrade only the non-exercise series", async ({ page }) => {
@@ -66,10 +82,20 @@ test("trend view is read-only and readable on narrow screens", async ({ page }) 
     page.on("request", (request) => {
         if (request.url().includes("/api/")) methods.push(request.method());
     });
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 860 });
         await openTrend(page);
         await expect(page.locator(".trend-card")).toHaveCount(4);
+        for (const card of await page.locator(".trend-card").all()) {
+            expect((await card.locator("svg").boundingBox()).height).toBeGreaterThan(250);
+            const axis = card.locator(".trend-axis").first();
+            await expect(axis).toBeVisible();
+            const renderedSize = await axis.evaluate((node) =>
+                parseFloat(getComputedStyle(node).fontSize) * node.getScreenCTM().a
+            );
+            expect(renderedSize).toBeGreaterThanOrEqual(14);
+            await expect(card.locator(".trend-title")).toHaveCSS("font-size", "20px");
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     expect(methods.length).toBeGreaterThan(0);

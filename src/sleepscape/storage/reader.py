@@ -106,16 +106,19 @@ class DashboardReader:
     def present(self) -> bool:
         return self.connection is not None
 
-    def summaries(self, start: date, end: date, maximum: int = 123) -> list[dict]:
+    def summaries(
+        self, start: date, end: date, maximum: int = 123, *, include_heart_rate: bool = False
+    ) -> list[dict]:
         # Public history is at most 92 days; the first displayed day needs 31 older days.
         # The physiological trend view uses a bounded 131-day rolling window.
         validate_dates(start, end, maximum)
-        placeholders = ",".join("?" for _ in SUMMARY_KINDS)
+        kinds = (*SUMMARY_KINDS, "heart_rate_daily") if include_heart_rate else SUMMARY_KINDS
+        placeholders = ",".join("?" for _ in kinds)
         return _records(
             self._query(
                 f"SELECT {_RECORD_COLUMNS} FROM normalized_records "
                 f"WHERE date BETWEEN ? AND ? AND kind IN ({placeholders}) ORDER BY date,fetched_at",
-                (start.isoformat(), end.isoformat(), *SUMMARY_KINDS),
+                (start.isoformat(), end.isoformat(), *kinds),
             )
         )
 

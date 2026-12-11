@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
 from sleepscape.config import Settings
-from sleepscape.domain.hr_segments import daily_segments, trailing_average
+from sleepscape.domain.hr_segments import daily_segments
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
 from sleepscape.services.trend import backfill_trend, prepare_trend, trend_view, update_trend
 from sleepscape.storage import trend as trend_storage
@@ -47,7 +47,7 @@ def seed(repository):
     def inside(moment, windows):
         return any(begin <= moment <= end for begin, end in windows)
 
-    samples = []
+    samples = [row("heart_rate_daily", DAY.isoformat(), {"resting_bpm": 51})]
     for index in range(720):
         moment = start + timedelta(minutes=2 * index)
         if inside(moment, [sleep_own, sleep_next]):
@@ -147,7 +147,6 @@ def test_domain_partition_and_average():
     assert result["sleep_avg"] == 55
     assert result["exercise_avg"] == 150
     assert result["nonexercise_avg"] == 70
-    assert trailing_average([10, None, 20], 3) == [10.0, 10.0, 15.0]
 
 
 def test_prepare_update_and_view(settings):
@@ -162,7 +161,7 @@ def test_prepare_update_and_view(settings):
     assert day["date"] == DAY.isoformat()
     assert day["nonexercise_hr"] == 70.0
     assert day["nonexercise_n"] == 448
-    assert day["resting_hr"] == 50
+    assert day["resting_hr"] == 51
     assert day["sleep_hr"] == 55
     assert day["hrv_ms"] == 45
     assert day["stress"] == 30
@@ -178,6 +177,78 @@ def test_prepare_update_and_view(settings):
     assert view["timezone"] == "Asia/Shanghai"
     assert view["generated_at"] and view["data_as_of"]
     assert "非因果" in view["disclaimer"]
+
+
+def test_morning_resting_hr_and_incomplete_heart_rate_refresh(settings):
+    iso = DAY.isoformat()
+    with Repository(settings.data_dir) as repository:
+        seed(repository)
+        run = repository.start_run({})
+        save(repository, run, "daily_summaries", [], iso)
+        request = DataRequest("heart_rate", iso, "/synthetic", start_date=iso, end_date=iso)
+        repository.save_snapshot(
+            run,
+            FetchResult(request, {}, iso + "T01:00:00Z", 200),
+            NormalizedBatch(
+                [
+                    row("heart_rate_daily", iso, {"resting_bpm": 54}),
+                    row("heart_rate_sample", iso, {"bpm": 68}, timestamp=iso + "T01:00:00Z"),
+                ]
+            ),
+        )
+        save(
+            repository,
+            run,
+            "daily",
+            [row("daily_summary_legacy", iso, {"body_battery_at_wake": 75})],
+            iso,
+        )
+    prepare_trend(settings)
+    update_trend(settings, [DAY])
+    day = trend_view(settings, end=DAY, days=1)["days"][0]
+    assert day["training_load"] == 85
+    assert day["resting_hr"] == 54
+    assert day["nonexercise_hr"] is None and day["nonexercise_n"] is None
+
+
+def test_midnight_and_minimum_are_not_previous_day_observations(settings):
+    iso = DAY.isoformat()
+    with Repository(settings.data_dir) as repository:
+        run = repository.start_run({})
+        save(
+            repository,
+            run,
+            "heart_rate",
+            [
+                row("heart_rate_daily", iso, {}),
+                row("heart_rate_sample", iso, {"bpm": 68}, timestamp=iso + "T15:58:00Z"),
+                row(
+                    "heart_rate_sample", iso, {"bpm": 80}, key="next", timestamp=iso + "T16:00:00Z"
+                ),
+            ],
+            iso,
+        )
+        save(
+            repository,
+            run,
+            "daily",
+            [row("daily_summary_legacy", iso, {"body_battery_at_wake": 75})],
+            iso,
+        )
+    prepare_trend(settings)
+    update_trend(settings, [DAY])
+    day = trend_view(settings, end=DAY, days=1)["days"][0]
+    assert (day["nonexercise_hr"], day["nonexercise_n"]) == (68, 1)
+    assert day["training_load"] is None and day["run_km"] is None
+    with Repository(settings.data_dir) as repository:
+        save(
+            repository,
+            run,
+            "daily_summaries",
+            [row("daily_summary", iso, {"resting_heart_rate_or_minimum": 45})],
+            iso,
+        )
+    assert trend_view(settings, end=DAY, days=1)["days"][0]["resting_hr"] is None
 
 
 def test_display_start_clamp_and_unknown_load(settings):

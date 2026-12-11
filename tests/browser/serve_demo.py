@@ -133,7 +133,7 @@ def seed(directory: Path):
             hrv = [
                 record("hrv_daily", day, {"night_average_ms": 63 + offset, "weekly_average_ms": 60})
             ]
-            hr = []
+            hr = [record("heart_rate_daily", day - timedelta(days=1), {"resting_bpm": 55})]
             for index in range(231):
                 timestamp = (start + timedelta(minutes=index * 2)).isoformat()
                 bpm = round(56 + 4 * math.sin(index / 13) + 2 * math.cos(index / 5), 1)

@@ -45,11 +45,12 @@ def _day_inputs(reader: DashboardReader, day: date, timezone: str):
     zone = ZoneInfo(timezone)
     start = datetime.combine(day, time.min, zone).astimezone(UTC)
     end = (datetime.combine(day, time.min, zone) + timedelta(days=1)).astimezone(UTC)
-    points = [
-        (_ms(row["timestamp"]), row["data"].get("bpm"))
-        for row in reader.samples(start, end)
-        if row["kind"] == "heart_rate_sample" and row["timestamp"]
-    ]
+    points = []
+    for row in reader.samples(start, end):
+        if row["kind"] == "heart_rate_sample" and row["timestamp"]:
+            moment = datetime.fromisoformat(row["timestamp"])
+            if start <= moment < end:
+                points.append((int(moment.timestamp() * 1000), row["data"].get("bpm")))
     sleep_windows = []
     for row in reader.summaries(day, day + timedelta(days=1)):
         if row["kind"] != "sleep" or row["resource"] not in {"sleep", "sleep_summaries"}:
@@ -67,7 +68,7 @@ def _day_inputs(reader: DashboardReader, day: date, timezone: str):
     fingerprint = hashlib.sha256(
         json.dumps(
             {
-                "samples": len(points),
+                "samples": points,
                 "sleep": sorted(sleep_windows),
                 "activity": sorted(activity_windows),
             },
@@ -145,7 +146,9 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
         display_start = settings.dashboard_start_date
         if display_start and start < display_start:
             start = display_start
-        rows = reader.summaries(start, end, MAX_DAYS) if start <= end else []
+        rows = (
+            reader.summaries(start, end, MAX_DAYS, include_heart_rate=True) if start <= end else []
+        )
         segments_state = "available"
         try:
             segments = (
@@ -180,6 +183,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                     run_hr_seconds[row["date"]] = (
                         run_hr_seconds.get(row["date"], 0.0) + hr * seconds
                     )
+    today = datetime.now(zone).date()
     result = []
     day = start
     while day <= end:
@@ -190,13 +194,32 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
         hrv = latest.get((iso, "hrv_daily"), {}).get("data", {})
         stress = latest.get((iso, "stress_daily"), {}).get("data", {})
         segment = segments.get(iso, {})
-        has_daily = (iso, "daily_summary") in latest or (iso, "daily_summary_legacy") in latest
+        heart = latest.get((iso, "heart_rate_daily"), {})
+        resting = next(
+            (
+                value
+                for value in (
+                    _number(legacy.get("resting_heart_rate")),
+                    _number(heart.get("data", {}).get("resting_bpm")),
+                )
+                if value is not None and value > 0
+            ),
+            None,
+        )
+        if segment and heart and day < today:
+            fetched = datetime.fromisoformat(heart["fetched_at"])
+            refreshed = fetched.astimezone(zone).date() > day and fetched <= datetime.fromisoformat(
+                segment["computed_at"]
+            )
+            if not refreshed:
+                segment = {}
+        else:
+            segment = {}
+        has_daily = (iso, "daily_summary") in latest or "steps" in legacy
         result.append(
             {
                 "date": iso,
-                "resting_hr": _number(daily.get("resting_heart_rate_or_minimum"))
-                if _number(daily.get("resting_heart_rate_or_minimum")) is not None
-                else _number(legacy.get("resting_heart_rate")),
+                "resting_hr": resting,
                 "sleep_hr": _number(sleep.get("average_heart_rate")),
                 "nonexercise_hr": _number(segment.get("nonexercise_avg")),
                 "nonexercise_n": segment.get("nonexercise_n"),

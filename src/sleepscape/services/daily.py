@@ -296,7 +296,9 @@ def run_daily(settings, *, now=None, retry=False, gateway=None):
         if run and run.get("window"):
             first = date.fromisoformat(run["window"]["start_date"])
             last = date.fromisoformat(run["window"]["end_date"])
-            days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+            # Heart-rate collection includes the day before the first sleep night.
+            first -= timedelta(days=1)
+            days = [first + timedelta(days=i) for i in range((last - first).days)]
             result["trend"] = update_trend(settings, days)
         else:
             result["trend"] = {"status": "skipped", "code": "collection_not_finished"}
