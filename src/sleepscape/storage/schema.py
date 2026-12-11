@@ -7,6 +7,12 @@ from pathlib import Path
 BASE_TABLES = ("runs", "raw_snapshots", "normalized_records", "requests")
 
 
+def cursor_dicts(cursor):
+    columns = [column[0] for column in cursor.description]
+    for row in cursor:
+        yield dict(zip(columns, row, strict=True))
+
+
 def schema_objects(connection, names):
     slots = ",".join("?" for _ in names)
     return dict(

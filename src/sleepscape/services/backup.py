@@ -23,6 +23,7 @@ from sleepscape.storage.reader import DashboardReader
 from sleepscape.storage.reports import write_private_json
 from sleepscape.storage.repository import Repository
 from sleepscape.storage.schema import BASE_TABLES as TABLES
+from sleepscape.storage.schema import cursor_dicts
 from sleepscape.storage.sleep_analysis import (
     REPORT_TABLES,
     REVISION_TABLE,
@@ -164,12 +165,11 @@ def _validate(connection: sqlite3.Connection) -> dict[str, int]:
     if "environment_schema" in counts:
         for table in PAYLOAD_TABLES:
             cursor = connection.execute(f"SELECT * FROM {table}")
-            columns = [column[0] for column in cursor.description]
-            for row in cursor:
-                try:
-                    validate_environment_row(table, dict(zip(columns, row, strict=True)))
-                except (ValueError, TypeError, KeyError, RecursionError):
-                    raise BackupError("backup_environment_payload_invalid") from None
+            try:
+                for row in cursor_dicts(cursor):
+                    validate_environment_row(table, row)
+            except (ValueError, TypeError, KeyError, RecursionError):
+                raise BackupError("backup_environment_payload_invalid") from None
     for schema, validator, error_code in (
         ("personal_trend_packages", personal_trend.validate, "backup_personal_trend_invalid"),
         ("environment_index_schema", validate_index, "backup_environment_index_invalid"),

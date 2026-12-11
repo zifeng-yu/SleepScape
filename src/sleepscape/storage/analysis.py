@@ -16,7 +16,7 @@ from uuid import UUID
 from sleepscape.domain.analysis_readiness import READABLE_COVERAGE_POLICIES
 from sleepscape.json_codec import canonical_json
 from sleepscape.storage.repository import secure_database_files
-from sleepscape.storage.schema import check_optional_ddl, fact_database
+from sleepscape.storage.schema import check_optional_ddl, cursor_dicts, fact_database
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
 ANALYSIS_VERSION = 1
@@ -523,12 +523,6 @@ def migrate_analysis(data_dir: Path) -> dict:
         _fail("analysis_storage_full" if is_disk_full(exc) else "analysis_migration_failed")
 
 
-def _rows(cursor):
-    columns = [column[0] for column in cursor.description]
-    for row in cursor:
-        yield dict(zip(columns, row, strict=True))
-
-
 def _decode(row: dict) -> dict:
     try:
         raw = row["payload_json"]
@@ -572,7 +566,7 @@ def validate_analysis(connection: sqlite3.Connection) -> None:
     """Backup validation checks snapshots, hashes, references and latest projections."""
     if not analysis_available(connection):
         return
-    for row in _rows(connection.execute("SELECT * FROM analysis_readiness_checks")):
+    for row in cursor_dicts(connection.execute("SELECT * FROM analysis_readiness_checks")):
         _decode(row)
     invalid = connection.execute("""
         SELECT 1 FROM analysis_readiness r
@@ -595,7 +589,7 @@ def _read_bulk(connection, days):
         return {}
     placeholders = ",".join("?" for _ in days)
     result = {}
-    for row in _rows(
+    for row in cursor_dicts(
         connection.execute(
             f"""
         SELECT c.* FROM analysis_readiness r LEFT JOIN analysis_readiness_checks c
@@ -674,7 +668,7 @@ def save_results(data_dir: Path, results: list[dict], *, run_id: str) -> dict:
             for value, encoded, checked_at in prepared:
                 digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
                 existing = next(
-                    _rows(
+                    cursor_dicts(
                         connection.execute(
                             "SELECT * FROM analysis_readiness_checks "
                             "WHERE run_id=? AND night_date=?",

@@ -16,7 +16,12 @@ from sleepscape.json_codec import canonical_json
 from sleepscape.models.base import ERROR_CODES as MODEL_ERROR_CODES
 from sleepscape.models.base import TRANSPORT_NORMALIZATIONS
 from sleepscape.storage.repository import secure_database_files
-from sleepscape.storage.schema import check_optional_ddl, fact_database, schema_objects
+from sleepscape.storage.schema import (
+    check_optional_ddl,
+    cursor_dicts,
+    fact_database,
+    schema_objects,
+)
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
 REPORT_VERSION = 1
@@ -243,8 +248,7 @@ def _model_metadata(value):
 
 
 def _row(cursor):
-    value = cursor.fetchone()
-    return dict(zip((c[0] for c in cursor.description), value, strict=True)) if value else None
+    return next(cursor_dicts(cursor), None)
 
 
 def report_available(connection):

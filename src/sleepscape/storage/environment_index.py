@@ -26,6 +26,7 @@ from sleepscape.domain.environment_time import (
 from sleepscape.storage import environment_segments as segments
 from sleepscape.storage.environment import EnvironmentError, _connect
 from sleepscape.storage.repository import secure_database_files
+from sleepscape.storage.schema import cursor_dicts
 
 INDEX_TABLES = (
     "environment_index_schema",
@@ -89,12 +90,6 @@ _TRACKED = (
 
 def _now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
-
-
-def _rows(cursor):
-    columns = [column[0] for column in cursor.description]
-    for row in cursor:
-        yield dict(zip(columns, row, strict=True))
 
 
 def index_available(connection: sqlite3.Connection) -> bool:
@@ -222,7 +217,7 @@ def _anchors(connection, device_id, boot_id):
         "SELECT * FROM environment_time_anchors WHERE device_id=? AND boot_id=?",
         (device_id, boot_id),
     )
-    for row in _rows(cursor):
+    for row in cursor_dicts(cursor):
         validate_environment_row("environment_time_anchors", row)
         yield TimeAnchor.model_validate_json(row["payload_json"])
 
@@ -285,7 +280,7 @@ def refresh_boot(
         "SELECT * FROM environment_index_boots WHERE device_id=? AND boot_id=?",
         (device_id, boot_id),
     )
-    boot = next(_rows(row), None)
+    boot = next(cursor_dicts(row), None)
     if boot is None:
         raise EnvironmentError("environment_index_boot_missing")
     if not force and boot["source_revision"] == boot["indexed_revision"]:
@@ -541,7 +536,7 @@ def validate_index(connection: sqlite3.Connection) -> None:
         algorithm = connection.execute("SELECT algorithm FROM environment_index_schema").fetchone()[
             0
         ]
-        for boot in _rows(connection.execute("SELECT * FROM environment_index_boots")):
+        for boot in cursor_dicts(connection.execute("SELECT * FROM environment_index_boots")):
             key = boot["device_id"], boot["boot_id"]
             raw_counts = [
                 connection.execute(
@@ -616,7 +611,7 @@ def validate_index(connection: sqlite3.Connection) -> None:
                 "WHERE i.device_id=? AND i.boot_id=?",
                 key,
             )
-            for item in _rows(cursor):
+            for item in cursor_dicts(cursor):
                 if mapper is None:
                     raise ValueError
                 expected = mapper.map_interval(item["mono_start_ms"], item["mono_end_ms"])

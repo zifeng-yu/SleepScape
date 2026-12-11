@@ -378,27 +378,8 @@ def _process_night(settings, day, ledger, *, now_fn, caller, sleeper, revise=Fal
             sleeper(delay)
             correction = failure.code in CORRECTION_ERRORS
             continue
-        try:
-            current = read_snapshot(settings, day, now=now_fn())
-            unchanged = current["input"] is not None and (
-                current["input"]["input_hash"] == payload["input_hash"]
-                and current["source_fingerprint"] == snap["source_fingerprint"]
-                and configuration_fingerprint(settings) == config
-                and prompt_metadata() == meta
-            )
-        except Exception:
-            unchanged = False
-        if not unchanged:
-            store.finish_attempt(
-                settings.data_dir,
-                attempt["attempt_id"],
-                state="discarded_input_changed",
-                error_code="input_changed",
-                now=now_fn(),
-            )
-            return _result(day, "discarded_input_changed", code="input_changed", calls=calls)
 
-        def publish_guard(connection, payload=payload, snap=snap, config=config, meta=meta):
+        def publish_guard(connection=None, payload=payload, snap=snap, config=config, meta=meta):
             try:
                 fresh = read_snapshot(settings, day, now=now_fn(), connection=connection)
                 return fresh["input"] is not None and (
@@ -409,6 +390,16 @@ def _process_night(settings, day, ledger, *, now_fn, caller, sleeper, revise=Fal
                 )
             except Exception:
                 return False
+
+        if not publish_guard():
+            store.finish_attempt(
+                settings.data_dir,
+                attempt["attempt_id"],
+                state="discarded_input_changed",
+                error_code="input_changed",
+                now=now_fn(),
+            )
+            return _result(day, "discarded_input_changed", code="input_changed", calls=calls)
 
         try:
             store.publish_report(

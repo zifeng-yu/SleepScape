@@ -39,7 +39,7 @@ uv run --locked sleepscape serve
 | --- | --- |
 | `GARMIN_PERSONAL_API_BASE_URL` | 中国区`https://personal.connectapi.garmin.cn`；不自动换区 |
 | `SLEEPSCAPE_TIMEZONE` | `Asia/Shanghai`；来源时刻和本地日期的转换 |
-| `SLEEPSCAPE_DASHBOARD_START_DATE` | 默认空、不裁剪；可设严格ISO睡眠归属日期，范围2000-01-01—2100-12-31，仅限制夜晚入口和历史展示 |
+| `SLEEPSCAPE_DASHBOARD_START_DATE` | 可选展示起始日，影响夜晚入口、历史和两个趋势视图。[日期合同](data-contract.md#看板睡眠日期展示边界) |
 | `SLEEPSCAPE_GARMIN_KEY_FILE` | `.secrets/garmin-personal-api-key` |
 | `SLEEPSCAPE_GARMIN_TOKEN_CACHE` | `.secrets/garmin-personal-api-bearer-token.json` |
 | `SLEEPSCAPE_GARMIN_LOOKBACK_DAYS` | `7`；daily-run严格回查含上海今日的1—31个睡眠来源日，负荷背景另计 |
