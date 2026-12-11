@@ -152,7 +152,7 @@ uv run --locked sleepscape trend-prepare
 uv run --locked sleepscape trend-backfill --start 2026-08-01 --end 2026-12-09
 ```
 
-`trend-prepare`重复运行返回`already_initialized`。日任务在采集结束并释放采集锁后自动更新这次心率采集窗口中已结束日期的分段；未初始化时跳过，不影响采集、完整性检查或报告。`trend-backfill`只读取已入库的逐点心率、睡眠窗口与活动窗口，不访问Garmin；若历史逐点心率不足，先用既有`garmin-collect`补采对应窗口，再回填。GET/doctor不建表、不联网。
+`trend-prepare`重复运行返回`already_initialized`。日任务在采集结束并释放采集锁后按实际心率请求记录更新已结束日，并补算历史遗漏。即使当前日的采集已完成而跳过联网，本地重算仍会执行；未初始化时跳过，不影响采集、完整性检查或报告。`trend-backfill`只读取已入库的逐点心率、睡眠窗口与活动窗口，不访问Garmin；若历史逐点心率不足，先用既有`garmin-collect`补采对应窗口，再回填。GET/doctor不建表、不联网。
 
 打开 `/sleep?view=trend` 查看结果。检查当日静息心率时查看同来源日的心率摘要。若前一日非运动清醒心率仍为空，依次核对该日心率的抓取时间、日任务的 `trend` 阶段以及该日是否有有效样本。[字段与显示条件](data-contract.md#生理趋势视图合同)
 

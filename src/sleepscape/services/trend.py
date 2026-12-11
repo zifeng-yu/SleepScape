@@ -79,22 +79,38 @@ def _day_inputs(reader: DashboardReader, day: date, timezone: str):
 
 
 def update_trend(settings, days: list[date]) -> dict:
+    return _update_segments(settings, days)
+
+
+def refresh_daily_trend(settings, run_id: str | None, today: date) -> dict:
+    return _update_segments(settings, [], run_id=run_id, today=today)
+
+
+def _update_segments(settings, days, *, run_id=None, today=None) -> dict:
     """Compute derived segments for explicit days from existing warehouse records."""
     if not trend_storage.prepared(settings.data_dir):
         return {"status": "not_initialized", "updated": 0}
     updated, missing = 0, []
+    snapshot_at = datetime.now(UTC)
     with DashboardReader(settings.data_dir) as reader:
         if reader.connection is None:
             raise StorageReadError("trend_source_unavailable")
+        if today is not None:
+            days = trend_storage.daily_refresh_dates(
+                reader.connection, run_id, today, ZoneInfo(settings.timezone)
+            )
         for day in days:
             points, sleep_windows, activity_windows, fingerprint = _day_inputs(
                 reader, day, settings.timezone
             )
             if not points:
                 missing.append(day.isoformat())
-                continue
+                if today is None:
+                    continue
             segments = daily_segments(points, sleep_windows, activity_windows)
-            trend_storage.save(settings.data_dir, day, segments, fingerprint)
+            trend_storage.save(
+                settings.data_dir, day, segments, fingerprint, snapshot_at=snapshot_at
+            )
             updated += 1
     return {"status": "updated", "updated": updated, "missing_samples": missing}
 

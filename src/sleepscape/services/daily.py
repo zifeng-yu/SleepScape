@@ -289,17 +289,14 @@ def run_daily(settings, *, now=None, retry=False, gateway=None):
         }
     except Exception:
         result["readiness"] = {"status": "failed", "code": "analysis_readiness_unavailable"}
-    from sleepscape.services.trend import update_trend
+    from sleepscape.services.trend import refresh_daily_trend
 
     try:
         run = result.get("run")
-        if run and run.get("window"):
-            first = date.fromisoformat(run["window"]["start_date"])
-            last = date.fromisoformat(run["window"]["end_date"])
-            # Heart-rate collection includes the day before the first sleep night.
-            first -= timedelta(days=1)
-            days = [first + timedelta(days=i) for i in range((last - first).days)]
-            result["trend"] = update_trend(settings, days)
+        if run:
+            result["trend"] = refresh_daily_trend(
+                settings, run["run_id"], date.fromisoformat(run["day"])
+            )
         else:
             result["trend"] = {"status": "skipped", "code": "collection_not_finished"}
     except Exception:

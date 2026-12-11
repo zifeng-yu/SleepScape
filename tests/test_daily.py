@@ -402,3 +402,50 @@ def test_gateway_close_failure_preserves_completed_collection_and_daily_state(
     status = daily_status(settings, now=NOW)
     assert status["latest"]["status"] == "completed"
     assert "synthetic-sensitive-cleanup-error" not in json.dumps((result, status, latest))
+
+
+@pytest.mark.parametrize("lookback", [1, 7, 31])
+def test_daily_refresh_matches_actual_heart_rate_requests(settings, lookback):
+    from sleepscape.services.trend import prepare_trend
+
+    settings.garmin_lookback_days = lookback
+    prepare_trend(settings)
+    gateway = Gateway()
+    result = run_daily(settings, now=NOW, gateway=gateway)
+    expected = sorted(
+        {
+            r.start_date
+            for r in gateway.calls
+            if r.resource == "heart_rate" and r.start_date < DAY.isoformat()
+        }
+    )
+    assert expected[0] == (DAY - timedelta(days=lookback)).isoformat()
+    assert result["trend"]["missing_samples"] == expected
+    assert result["trend"]["updated"] == lookback
+    skipped = run_daily(settings, now=NOW, gateway=Gateway())
+    assert skipped["action"] == "skipped_existing"
+    assert skipped["trend"] == result["trend"]
+
+
+def test_partial_heart_rate_collection_and_explicit_retry(settings):
+    from sleepscape.services.trend import prepare_trend
+
+    settings.garmin_lookback_days = 2
+    prepare_trend(settings)
+    failed_day = (DAY - timedelta(days=2)).isoformat()
+
+    class PartialGateway(Gateway):
+        def fetch(self, request):
+            if request.resource == "heart_rate" and request.start_date == failed_day:
+                raise GarminError("network_retry_exhausted")
+            return super().fetch(request)
+
+    partial = run_daily(settings, now=NOW, gateway=PartialGateway())
+    assert partial["status"] == "partial"
+    assert partial["trend"]["missing_samples"] == [(DAY - timedelta(days=1)).isoformat()]
+    retried = run_daily(settings, now=NOW, retry=True, gateway=Gateway())
+    assert retried["status"] == "completed"
+    assert retried["trend"]["missing_samples"] == [
+        failed_day,
+        (DAY - timedelta(days=1)).isoformat(),
+    ]

@@ -28,12 +28,12 @@ def row(kind, day, data, key=None, timestamp=None):
     return {"kind": kind, "key": key or day, "date": day, "timestamp": timestamp, "data": data}
 
 
-def save(repository, run, resource, records, start, end=None):
+def save(repository, run, resource, records, start, end=None, *, fetched_at=AT):
     request = DataRequest(
         resource, f"{start}:{end or start}", "/synthetic", start_date=start, end_date=end or start
     )
     repository.save_snapshot(
-        run, FetchResult(request, {"synthetic": True}, AT, 200), NormalizedBatch(records)
+        run, FetchResult(request, {"synthetic": True}, fetched_at, 200), NormalizedBatch(records)
     )
 
 
@@ -306,3 +306,39 @@ def test_trend_api(settings):
         assert payload["demo"] is False
         assert c.get("/api/v1/trend?days=0").status_code == 422
         assert c.get("/api/v1/trend?days=132").status_code == 422
+
+
+def test_refresh_repairs_older_stale_and_missing_segments_after_retry(settings):
+    from sleepscape.services.trend import refresh_daily_trend
+
+    prepare_trend(settings)
+    trend_storage.save(
+        settings.data_dir,
+        DAY,
+        daily_segments([(0, 60)], [], []),
+        "0" * 64,
+        snapshot_at=datetime(2026, 2, 1, 1, tzinfo=UTC),
+    )
+    with Repository(settings.data_dir) as repository:
+        run = repository.start_run({})
+        for day in (DAY, DAY + timedelta(days=1)):
+            iso = day.isoformat()
+            save(
+                repository,
+                run,
+                "heart_rate",
+                [
+                    row("heart_rate_daily", iso, {}),
+                    row("heart_rate_sample", iso, {"bpm": 80}, timestamp=iso + "T04:00:00Z"),
+                ],
+                iso,
+                fetched_at="2026-02-03T01:00:00Z",
+            )
+        retry = repository.start_run({})
+    result = refresh_daily_trend(settings, retry, DAY + timedelta(days=10))
+    assert result == {"status": "updated", "updated": 2, "missing_samples": []}
+    assert refresh_daily_trend(settings, retry, DAY + timedelta(days=10))["updated"] == 0
+    assert all(
+        day["nonexercise_hr"] == 80
+        for day in trend_view(settings, end=DAY + timedelta(days=1), days=2)["days"]
+    )

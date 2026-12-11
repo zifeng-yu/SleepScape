@@ -8,6 +8,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sleepscape.storage.reader import DashboardReader, validate_dates
 from sleepscape.storage.usage import require_capacity
@@ -87,7 +88,40 @@ def read_window(connection, start: date, end: date) -> dict[str, dict]:
     return {row["date"]: dict(row) for row in rows}
 
 
-def save(directory: Path, day: date, segments: dict, input_hash: str) -> dict:
+def daily_refresh_dates(connection, run_id: str | None, today: date, zone: ZoneInfo) -> list[date]:
+    """Replay this collection's committed HR partitions and recover older unfinished work."""
+    days = {
+        date.fromisoformat(row[0])
+        for row in connection.execute(
+            """SELECT DISTINCT start_date FROM requests
+               WHERE run_id=? AND resource='heart_rate' AND status IN ('ok','partial','empty')
+                 AND start_date=end_date AND start_date < ?""",
+            (run_id, today.isoformat()),
+        )
+    }
+    for row in connection.execute(
+        """SELECT h.date, h.fetched_at, s.computed_at FROM normalized_records h
+           LEFT JOIN daily_hr_segments s ON s.date=h.date
+           WHERE h.kind='heart_rate_daily' AND h.resource='heart_rate' AND h.date < ?""",
+        (today.isoformat(),),
+    ):
+        day = date.fromisoformat(row["date"])
+        fetched = datetime.fromisoformat(row["fetched_at"])
+        if fetched.astimezone(zone).date() > day and (
+            row["computed_at"] is None or datetime.fromisoformat(row["computed_at"]) < fetched
+        ):
+            days.add(day)
+    return sorted(days)
+
+
+def save(
+    directory: Path,
+    day: date,
+    segments: dict,
+    input_hash: str,
+    *,
+    snapshot_at: datetime | None = None,
+) -> dict:
     if not isinstance(input_hash, str) or len(input_hash) != 64:
         raise TrendStorageError("trend_input_invalid")
     values = []
@@ -103,7 +137,7 @@ def save(directory: Path, day: date, segments: dict, input_hash: str) -> dict:
         raise TrendStorageError("trend_partition_invalid")
     if segments["exercise_n"] + segments["nonexercise_n"] != segments["awake_n"]:
         raise TrendStorageError("trend_partition_invalid")
-    stamp = datetime.now(UTC).isoformat()
+    stamp = (snapshot_at or datetime.now(UTC)).isoformat()
     with closing(_writer(directory)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         if not available(connection):
@@ -119,7 +153,8 @@ def save(directory: Path, day: date, segments: dict, input_hash: str) -> dict:
                  awake_avg=excluded.awake_avg, awake_n=excluded.awake_n,
                  exercise_avg=excluded.exercise_avg, exercise_n=excluded.exercise_n,
                  nonexercise_avg=excluded.nonexercise_avg, nonexercise_n=excluded.nonexercise_n,
-                 computed_at=excluded.computed_at, input_hash=excluded.input_hash""",
+                 computed_at=excluded.computed_at, input_hash=excluded.input_hash
+               WHERE excluded.computed_at >= daily_hr_segments.computed_at""",
             (day.isoformat(), *values, stamp, input_hash),
         )
         row = connection.execute(
