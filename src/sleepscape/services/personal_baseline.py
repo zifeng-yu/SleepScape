@@ -55,8 +55,21 @@ def _rows(path, columns):
 
 
 def generate_baseline(health_csv, exercise_csv, output, *, version, include_extended=False):
-    health = _rows(health_csv, METRICS)
-    exercise = _rows(exercise_csv, ("complete", "run_count", "run_km", "other_minutes", "steps"))
+    def combine(files, columns):
+        result = {}
+        for file in files:
+            rows = _rows(file, columns)
+            if result.keys() & rows.keys():
+                raise ValueError("overlapping_baseline_csv_dates")
+            result.update(rows)
+        return result
+
+    health_files = health_csv if isinstance(health_csv, list) else [health_csv]
+    exercise_files = exercise_csv if isinstance(exercise_csv, list) else [exercise_csv]
+    health = combine(health_files, METRICS)
+    exercise = combine(
+        exercise_files, ("complete", "run_count", "run_km", "other_minutes", "steps")
+    )
     package = make_baseline(
         health,
         exercise,
@@ -65,7 +78,7 @@ def generate_baseline(health_csv, exercise_csv, output, *, version, include_exte
         include_extended=include_extended,
     )
     path = Path(output)
-    if path.resolve() in (Path(health_csv).resolve(), Path(exercise_csv).resolve()):
+    if path.resolve() in {Path(f).resolve() for f in health_files + exercise_files}:
         raise ValueError("baseline_output_overlaps_input")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with private_text_output(path, replace=False) as stream:

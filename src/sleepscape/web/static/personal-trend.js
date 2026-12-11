@@ -159,7 +159,7 @@ function metricPanel(data, key, title, unit, select, signal) {
     section.append(factList(labels,"personal-facts"));
     const details = add(el("details","source-details"),el("summary","","逐日数据与窗口对照"));
     const ref = info.reference;
-    if (ref?.start && ref?.end) details.append(el("p","",`未跑步日参照 ${ref.start} 至 ${ref.end} · ${ref.n} 个有效日 · 中位数 ${fmt(ref.median)} · ${band(ref)} ${unit}`));
+    if (ref?.start && ref?.end) details.append(el("p","",`未跑步日参照截至 ${ref.end} · ${ref.first_valid ? `有效日期 ${ref.first_valid} 至 ${ref.last_valid} · ` : ""}${ref.n} 个有效日 · 中位数 ${fmt(ref.median)} · ${band(ref)} ${unit}`));
     const windows = [["近 7 日",recent],["前 7 日",info.previous],["标记前一周",info.event_before],["标记后最初四日",info.event_after]];
     details.append(table(["窗口","日期与覆盖","中位数"],windows.filter(([,w])=>w).map(([l,w])=>
         [l,shortWindow(w),fmt(w.median)]),title+"窗口对照"));
@@ -196,7 +196,7 @@ export function personalTrendView(data, days, change, signal) {
     add(summary,el("h2","","近期观察"),el("p","personal-caption",`${data.window.start} 至 ${data.window.end} · ${data.window.days} 个自然日`));
     for (const line of data.summary || []) summary.append(el("p","",line));
     if (data.event) summary.append(el("p","personal-caption",`时间标记 · ${data.event.date} · ${data.event.label}`));
-    summary.prepend(el("p","personal-caption","基准为夏季未跑步日。心率和 HRV 按前一天是否跑步筛选，全天压力按当天筛选。"));
+    summary.prepend(el("p","personal-caption","基准取自历史未跑步日。心率和 HRV 按前一天是否跑步筛选，全天压力按当天筛选。"));
     add(shell,controls,summary);
     if (packLabel[data.baseline_state]) shell.append(el("p","notice",packLabel[data.baseline_state]));
     if (!data.days.length) { shell.append(el("p","empty-state","此范围暂无可见观测。")); return shell; }

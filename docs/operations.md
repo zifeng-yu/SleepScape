@@ -158,22 +158,24 @@ uv run --locked sleepscape trend-backfill --start 2026-08-01 --end 2026-12-09
 
 ## 个人趋势对照管理
 
-从仓库根目录执行。本机采集历史日摘要作为参照，生产端仅使用统计包和已有的可见数据。已有等口径的私有逐日 CSV 时可直接从生成步骤开始；新采集检查点、覆盖及文件都保存在忽略的 `data/reports/personal-trend/`。夏季基线连同运动预热从 5 月 4 日取起；需要对照旧低跑量期及去年同期时，使用完整扩展窗口：
+从仓库根目录执行。本机采集历史日摘要作为参照，生产端仅使用统计包和已有的可见数据。已有等口径的私有逐日 CSV 时可直接从生成步骤开始；新采集检查点、覆盖及文件都保存在忽略的 `data/reports/personal-trend/`。按历史导出的最早观测确定起点，向前覆盖运动背景日。长窗口拆成相邻批次，每批最多 730 天。以下示例复用同一个私有目录，将两批逐日文件送入同一次统计：
 
 ```sh
-uv run --locked sleepscape personal-trend-collect --start 2025-08-04 --end 2026-08-31
+root=data/reports/personal-trend
+uv run --locked sleepscape personal-trend-collect --start 2023-04-24 --end 2025-04-20
+uv run --locked sleepscape personal-trend-collect --start 2025-04-21 --end 2026-09-30
 uv run --locked sleepscape personal-trend-build \
-  --health data/reports/personal-trend/2025-08-04_2026-08-31/daily.csv \
-  --exercise data/reports/personal-trend/2025-08-04_2026-08-31/exercise-days.csv \
-  --version 2 --output data/reports/personal-trend/baseline-2.json
+  --health "$root/2023-04-24_2025-04-20/daily.csv" --health "$root/2025-04-21_2026-09-30/daily.csv" \
+  --exercise "$root/2023-04-24_2025-04-20/exercise-days.csv" --exercise "$root/2025-04-21_2026-09-30/exercise-days.csv" \
+  --version 3 --output "$root/baseline-3.json"
 ```
 
 采集仅取已结束日，断线后重跑同一窗口可复用已完成周；重读已修订来源时加 `--refresh`。新输入使用新版本号和新文件名。生成命令返回整份文件的 SHA-256，由管理者在本机取得并单独用于云端比对。仅通过现有私有 SSH 路径传输该 JSON，服务器暂存目录使用 700、文件使用 600，并确保服务账号可以读。无需发送逐日 CSV。以下示例在生产目录以服务账号执行，先给 `BASELINE_SHA256` 赋本机生成命令返回的文件摘要：
 
 ```sh
-.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-2.json --sha256 "$BASELINE_SHA256" --preview
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-3.json --sha256 "$BASELINE_SHA256" --preview
 .venv/bin/sleepscape personal-trend-prepare
-.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-2.json --sha256 "$BASELINE_SHA256"
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-3.json --sha256 "$BASELINE_SHA256"
 .venv/bin/sleepscape personal-trend-status
 ```
 

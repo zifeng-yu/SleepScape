@@ -29,7 +29,7 @@ test("personal comparison uses the real synthetic projection and shares date sel
     await expect(page.getByLabel("查看日值")).toHaveValue("2026-11-08");
     await expect(cardiac.locator(".personal-readout")).toContainText("2026-11-08");
     await expect(page.getByLabel("比较方式")).toHaveCount(0);
-    await expect(page.locator(".personal-summary")).toContainText("夏季未跑步日");
+    await expect(page.locator(".personal-summary")).toContainText("历史未跑步日");
     await cardiac.getByText("逐日数据与窗口对照").click();
     await expect(cardiac.getByRole("table", {name:"睡眠平均心率逐日数据"})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);

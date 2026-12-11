@@ -14,10 +14,11 @@ from sleepscape.json_codec import canonical_json
 METRICS = ("sleep_avg_hr", "resting_hr", "hrv_ms", "stress")
 LABELS = dict(zip(METRICS, ("睡眠平均心率", "静息心率", "夜间 HRV", "全天压力"), strict=True))
 SUMMER = (date(2026, 6, 1), date(2026, 8, 31))
+HISTORY_THROUGH = date(2026, 9, 30)
 EXTENDED = (date(2025, 9, 1), date(2026, 5, 31))
 PRIOR_YEAR = (date(2025, 11, 1), date(2025, 11, 30))
 DAY = timedelta(days=1)
-ALGORITHM = "personal-range-1"
+ALGORITHM = "personal-range-2"
 SOURCE = "garmin-daily-observations-1"
 MIN_GROUP_BAND_DAYS = 30
 MIN_WEEK_WINDOWS = 28
@@ -166,6 +167,9 @@ def _reference(health, read_exercise, span, *, non_running=False):
             else None,
             "groups": group_stats,
         }
+        if non_running:
+            metrics[k]["first_valid"] = min(values).isoformat() if values else None
+            metrics[k]["last_valid"] = max(values).isoformat() if values else None
     return {"start": start.isoformat(), "end": end.isoformat(), "metrics": metrics}
 
 
@@ -187,6 +191,10 @@ def make_baseline(health, exercise, *, version, generated_at, include_extended=F
             "n": len(sample),
             "median": median(sample) if len(sample) >= 15 else None,
         }
+    first = min(
+        (date.fromisoformat(d) for d in health if d <= HISTORY_THROUGH.isoformat()),
+        default=HISTORY_THROUGH,
+    )
     package = {
         "algorithm": ALGORITHM,
         "source_version": SOURCE,
@@ -194,7 +202,9 @@ def make_baseline(health, exercise, *, version, generated_at, include_extended=F
         "version": version,
         "generated_at": generated_at,
         "summer": _reference(health, read_exercise, SUMMER),
-        "non_running": _reference(health, read_exercise, SUMMER, non_running=True),
+        "non_running": _reference(
+            health, read_exercise, (first, HISTORY_THROUGH), non_running=True
+        ),
         "extended": _reference(health, read_exercise, EXTENDED) if include_extended else None,
         "prior_year": prior_year,
     }
@@ -224,7 +234,7 @@ def _check_band(obj, k, center, band):
         _check(obj["p10"] <= obj["median"] <= obj["p90"])
 
 
-def _check_reference(ref, span, *, non_running=False):
+def _check_reference(ref, span, *, non_running=False, dated=False):
     _keys(ref, ("start", "end", "metrics"))
     start, end = span
     _check((ref["start"], ref["end"]) == (start.isoformat(), end.isoformat()))
@@ -235,12 +245,25 @@ def _check_reference(ref, span, *, non_running=False):
         month_max[d.isoformat()[:7]] += 1
     week_max = len({d.isocalendar()[:2] for d in dates})
     for k, agg in ref["metrics"].items():
-        _keys(agg, ("n", "months", "p10", "p90", "median", "week_noise", "week_windows", "groups"))
+        fields = {"n", "months", "p10", "p90", "median", "week_noise", "week_windows", "groups"}
+        if dated:
+            fields.update(("first_valid", "last_valid"))
+        _keys(agg, fields)
         _keys(agg["months"], month_max.keys())
         for m, v in agg["months"].items():
             _count(v, month_max[m])
         _count(agg["n"], len(dates))
         _check(sum(agg["months"].values()) == agg["n"])
+        if dated:
+            if agg["n"]:
+                first, last = (
+                    date.fromisoformat(agg[key]) for key in ("first_valid", "last_valid")
+                )
+                _check(start <= first <= last <= end and agg["n"] <= (last - first).days + 1)
+                present = sorted(m for m, n in agg["months"].items() if n)
+                _check([first.isoformat()[:7], last.isoformat()[:7]] == [present[0], present[-1]])
+            else:
+                _check(agg["first_valid"] is None and agg["last_valid"] is None)
         enough = (
             agg["n"] >= MIN_GROUP_BAND_DAYS
             if non_running
@@ -288,7 +311,10 @@ def validate_baseline(package):
             "digest",
         ),
     )
-    _check(package["algorithm"] == ALGORITHM and package["source_version"] == SOURCE)
+    _check(
+        package["algorithm"] in (ALGORITHM, "personal-range-1")
+        and package["source_version"] == SOURCE
+    )
     _check(package["timezone"] == "Asia/Shanghai")
     _count(package["version"], 2**31 - 1)
     _check(package["version"] > 0)
@@ -297,7 +323,12 @@ def validate_baseline(package):
     except (ValueError, TypeError):
         raise ValueError("invalid_personal_baseline") from None
     _check(stamp.tzinfo is not None)
-    if "non_running" in package:
+    if package["algorithm"] == ALGORITHM:
+        ref = package["non_running"]
+        first = date.fromisoformat(ref["start"])
+        _check(date(1970, 1, 1) <= first <= HISTORY_THROUGH)
+        _check_reference(ref, (first, HISTORY_THROUGH), non_running=True, dated=True)
+    elif "non_running" in package:
         _check_reference(package["non_running"], SUMMER, non_running=True)
     _check_reference(package["summer"], SUMMER)
     if package["extended"] is not None:
@@ -354,7 +385,9 @@ def _point_reader(health, exercise_for, cohorts, today, baseline):
         values = [_health(health, x, k) for x in calendar_dates(d - DAY * 6, d)]
         values = [v for v in values if v is not None]
         matches = {}
-        position = None
+        position = (
+            _position(value, baseline["metrics"][k]) if baseline and day > baseline["end"] else None
+        )
         state = "unavailable"
         for name, ref in cohorts.items():
             eligible = ref is not None and day > ref["end"]
@@ -362,7 +395,6 @@ def _point_reader(health, exercise_for, cohorts, today, baseline):
             group = agg.get("groups", {}).get(bg["group"], _empty_group())
             matches[name] = {**group, "position": _position(value, group)}
             if name == "summer" and eligible:
-                position = _position(value, baseline["metrics"][k]) if baseline else None
                 if bg["group"] is None:
                     state = "incomplete_exercise"
                 elif group["median"] is None:
@@ -422,7 +454,7 @@ def _summary(metrics):
     if not any(m["recent"]["n"] for m in metrics.values()):
         return ["最近一周缺少有效观测。"]
     if not any(m["reference"]["median"] is not None for m in metrics.values()):
-        return ["夏季未跑步日参照尚不可用，可查看每日实测值。"]
+        return ["历史未跑步日参照尚不可用，可查看每日实测值。"]
     priority = ("resting_hr", "sleep_avg_hr")
     chosen = max(
         priority,
@@ -485,8 +517,10 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
         agg = ref["metrics"][k] if available else {}
         reference = {f: agg.get(f) for f in ("median", "p10", "p90", "week_noise")}
         reference.update(
-            start=SUMMER[0].isoformat(),
-            end=SUMMER[1].isoformat(),
+            start=ref["start"] if ref else None,
+            end=ref["end"] if ref else None,
+            first_valid=agg.get("first_valid"),
+            last_valid=agg.get("last_valid"),
             n=agg.get("n", 0),
             week_windows=agg.get("week_windows", 0),
         )

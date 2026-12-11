@@ -217,9 +217,46 @@ def test_non_running_reference_uses_metric_background_and_excludes_unknown():
         assert ref["n"] == len(expected)
         assert ref["median"] == (expected[44] + expected[45]) / 2
         assert ref["p10"] == pytest.approx(expected[8] * 0.1 + expected[9] * 0.9)
+    package["algorithm"] = "personal-range-1"
     del package["non_running"]
     package["digest"] = _digest(package)
     validate_baseline(package)
     day = date(2026, 12, 11)
     view = calculate_trend(h, e, package, start=day, end=day, today=day)
     assert view["metrics"]["stress"]["reference"]["median"] is None
+
+
+def test_whole_history_has_metric_specific_dates_and_fixed_cutoff():
+    health, exercise = fixtures()
+    for day in ("2023-04-30", "2026-09-30", "2026-10-01"):
+        health[day] = {"stress": 22}
+        exercise[day] = dict(exercise["2026-06-01"])
+    pkg = baseline(health, exercise)
+    stress = pkg["non_running"]["metrics"]["stress"]
+    assert (stress["first_valid"], stress["last_valid"], stress["n"]) == (
+        "2023-04-30",
+        "2026-09-30",
+        94,
+    )
+    assert pkg["non_running"]["metrics"]["hrv_ms"]["first_valid"] == "2026-06-01"
+    day = date(2026, 9, 5)
+    view = calculate_trend(health, exercise, pkg, start=day, end=day, today=day)
+    assert view["metrics"]["hrv_ms"]["reference"]["median"] is None
+    assert view["days"][0]["metrics"]["hrv_ms"]["position"] is None
+
+
+def test_csv_batches_combine_without_overwriting(tmp_path):
+    daily = []
+    exercise = []
+    for i, day in enumerate(("2023-05-01", "2026-09-30")):
+        h = tmp_path / f"daily-{i}.csv"
+        h.write_text(f"date,sleep_avg_hr,resting_hr,hrv_ms,stress\n{day},,,,\n")
+        e = tmp_path / f"exercise-{i}.csv"
+        e.write_text(f"date,run_count,run_km,other_minutes,steps,complete\n{day},0,0,0,0,1\n")
+        daily.append(h)
+        exercise.append(e)
+    pkg = generate_baseline(daily, exercise, tmp_path / "result.json", version=3)
+    assert pkg["non_running"]["start"] == "2023-05-01"
+    assert pkg["non_running"]["metrics"]["stress"]["first_valid"] is None
+    with pytest.raises(ValueError, match="overlapping_baseline_csv_dates"):
+        generate_baseline(daily * 2, exercise, tmp_path / "unused.json", version=4)
