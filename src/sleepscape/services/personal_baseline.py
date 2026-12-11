@@ -3,12 +3,11 @@
 import csv
 import json
 import math
-import os
-import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from sleepscape.domain.personal_trend import METRICS, make_baseline
+from sleepscape.storage.reports import private_text_output
 
 
 def _rows(path, columns):
@@ -69,15 +68,7 @@ def generate_baseline(health_csv, exercise_csv, output, *, version, include_exte
     if path.resolve() in (Path(health_csv).resolve(), Path(exercise_csv).resolve()):
         raise ValueError("baseline_output_overlaps_input")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Link-then-unlink publishes atomically without overwriting an existing version.
-    fd, tmp = tempfile.mkstemp(dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(package, f, ensure_ascii=False, sort_keys=True, allow_nan=False)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.link(tmp, path)
-    finally:
-        os.unlink(tmp)
+    with private_text_output(path, replace=False) as stream:
+        json.dump(package, stream, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        stream.write("\n")
     return package

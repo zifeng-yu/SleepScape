@@ -10,31 +10,24 @@ import json
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from sleepscape.domain.calendar import dates
+from sleepscape.domain.dashboard_dates import visible_start
 from sleepscape.domain.hr_segments import daily_segments
 from sleepscape.domain.personal_exercise import RUN_TYPES
-from sleepscape.services.backup import backup_and_check_restore
+from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.reader import DashboardReader, StorageReadError
-from sleepscape.storage.repository import Repository
-from sleepscape.storage.usage import require_capacity
 
+RESTING_HR_SOURCES = (
+    ("daily", "daily_summary_legacy", "resting_heart_rate"),
+    ("heart_rate", "heart_rate_daily", "resting_bpm"),
+)
 MAX_DAYS = 131
 DISCLAIMER = "观察性时间关联，非因果证明；设备估算用于个人观测，非诊断或治疗建议。"
 
 
 def prepare_trend(settings) -> dict:
-    directory = settings.data_dir
-    with DashboardReader(directory) as reader:
-        if reader.present and trend_storage.available(reader.connection):
-            return {"status": "already_initialized"}
-        new_database = not reader.present
-    if new_database:
-        require_capacity(directory, "write")
-        with Repository(directory):
-            pass
-    backup_and_check_restore(settings)
-    trend_storage.migrate(directory)
-    return {"status": "initialized", "backup_verified": True}
+    return prepare_optional_schema(settings, trend_storage.available, trend_storage.migrate)
 
 
 def _ms(value: str) -> int:
@@ -119,8 +112,7 @@ def backfill_trend(settings, start: date, end: date) -> dict:
     """Explicit bounded backfill from already-collected records; no network access."""
     if start > end or (end - start).days >= MAX_DAYS:
         raise ValueError("invalid_trend_window")
-    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
-    result = update_trend(settings, days)
+    result = update_trend(settings, dates(start, end))
     return {**result, "window": {"start": start.isoformat(), "end": end.isoformat()}}
 
 
@@ -158,10 +150,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
         if end is None:
             latest_night = reader.night_bounds()[1]
             end = date.fromisoformat(latest_night) if latest_night else datetime.now(zone).date()
-        start = end - timedelta(days=days - 1)
-        display_start = settings.dashboard_start_date
-        if display_start and start < display_start:
-            start = display_start
+        start = visible_start(end - timedelta(days=days - 1), settings.dashboard_start_date)
         rows = (
             reader.summaries(start, end, MAX_DAYS, include_heart_rate=True) if start <= end else []
         )
@@ -211,17 +200,13 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
         stress = latest.get((iso, "stress_daily"), {}).get("data", {})
         segment = segments.get(iso, {})
         heart = latest.get((iso, "heart_rate_daily"), {})
-        resting = next(
-            (
-                value
-                for value in (
-                    _number(legacy.get("resting_heart_rate")),
-                    _number(heart.get("data", {}).get("resting_bpm")),
-                )
-                if value is not None and value > 0
-            ),
-            None,
-        )
+        resting = None
+        for _, kind, field in RESTING_HR_SOURCES:
+            row = latest.get((iso, kind))
+            value = _number(row["data"].get(field)) if row else None
+            if value is not None and value > 0:
+                resting = value
+                break
         if segment and heart and day < today:
             fetched = datetime.fromisoformat(heart["fetched_at"])
             refreshed = fetched.astimezone(zone).date() > day and fetched <= datetime.fromisoformat(

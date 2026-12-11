@@ -108,12 +108,17 @@ function duration(seconds) {
         ? `${hours}小时${minutes % 60 ? ` ${minutes % 60}分` : ""}`
         : `${minutes}分`;
 }
-const numericText = (value, digits = 0) =>
-    number(value)
-        ? new Intl.NumberFormat("zh-CN", {
-              maximumFractionDigits: digits,
-          }).format(value)
-        : "—";
+const numberFormats = new Map();
+function numericText(value, digits = 0) {
+    if (!number(value)) return "—";
+    if (!numberFormats.has(digits))
+        numberFormats.set(digits, new Intl.NumberFormat("zh-CN", { maximumFractionDigits: digits }));
+    return numberFormats.get(digits).format(value);
+}
+
+export function signedNumericText(value, digits = 1) {
+    return (number(value) && value > 0 ? "+" : "") + numericText(value, digits);
+}
 
 export function createTimeFormatter(timezone) {
     function parts(instant) {

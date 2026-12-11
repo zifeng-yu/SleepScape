@@ -1,7 +1,6 @@
 """Strict environment wire contract; pure validation and canonical encoding."""
 
 import hashlib
-import json
 import math
 from datetime import datetime
 from typing import Annotated, Literal
@@ -14,6 +13,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from sleepscape.json_codec import canonical_json as encode_canonical_json
 
 MAX_BATCH_BYTES = 65_536
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -484,9 +485,7 @@ def validate_light_profile(record: Record, profile: MeasurementProfile) -> None:
 
 
 def canonical_json(value: dict) -> str:
-    return json.dumps(
-        value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False
-    )
+    return encode_canonical_json(value, ensure_ascii=True)
 
 
 def content_hash(value: dict) -> str:

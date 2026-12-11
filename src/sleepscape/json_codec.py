@@ -3,10 +3,10 @@
 import json
 
 
-def canonical_json(value) -> str:
-    """Stable UTF-8 text for stored facts, evidence and their content hashes."""
+def canonical_json(value, *, ensure_ascii=False) -> str:
+    """Stable text for stored facts and hashes, using the caller’s wire encoding."""
     return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        value, ensure_ascii=ensure_ascii, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
 
 

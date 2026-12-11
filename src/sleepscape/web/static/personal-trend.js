@@ -1,6 +1,7 @@
 /* Read-only presentation. Comparisons, window boundaries and coverage come from the API. */
-import { el, add, factList } from "./dom.js";
-import { svgEl, range, pathFor } from "./trend-chart.js";
+import { el, add, factList, svgEl } from "./dom.js";
+import { numericText, signedNumericText as signed } from "./format.js";
+import { axisLabel, drawValueGrid, range, pathFor } from "./trend-chart.js";
 
 const METRICS = [
     ["sleep_avg_hr", "睡眠平均心率", "次/分"],
@@ -8,9 +9,7 @@ const METRICS = [
     ["hrv_ms", "夜间 HRV", "毫秒"],
     ["stress", "全天压力", "分"],
 ];
-const NUM = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
-const fmt = (n) => Number.isFinite(n) ? NUM.format(n) : "—";
-const signed = (n) => Number.isFinite(n) && n > 0 ? "+" + fmt(n) : fmt(n);
+const fmt = (value) => numericText(value, 1);
 const band = (r) => Number.isFinite(r?.p10) && Number.isFinite(r?.p90)
     ? `${fmt(r.p10)}–${fmt(r.p90)}` : "范围不足";
 const positionLabel = { high: "高于参照", low: "低于参照", within: "参照范围内" };
@@ -100,15 +99,7 @@ function plot(host, days, series, refs, positions, marker, select, signal) {
             svg.append(svgEl("line", { x1: a, x2: b, y1: y(r.median), y2: y(r.median),
                 stroke: "#63988c", "stroke-dasharray": "3 3" }));
         });
-        function label(tx, ty, value, anchor) {
-            const t = svgEl("text", { x: tx, y: ty, "text-anchor": anchor, class: "trend-axis" });
-            t.textContent = value;
-            svg.append(t);
-        }
-        for (const tick of scale.ticks) {
-            svg.append(svgEl("line", { x1: left, x2: width-12, y1: y(tick), y2: y(tick), class: "trend-grid" }));
-            label(left-7, y(tick)+4, fmt(tick), "end");
-        }
+        drawValueGrid(svg, scale.ticks, y, left, width - 12, left - 7, fmt);
         series.forEach((s) => svg.append(...pathFor(s.values, x, y, s.color, s.width, 1)));
         const first = series[0].values;
         first.forEach((v, i) => {
@@ -123,8 +114,8 @@ function plot(host, days, series, refs, positions, marker, select, signal) {
                 stroke:"#913a72", "stroke-dasharray":"5 3" }));
             svg.append(svgEl("circle", {cx:x(markIndex), cy:top, r:3.5, fill:"#913a72", class:"personal-marker"}));
         }
-        label(left, h-6, days[0].date.slice(5), "start");
-        if (days.length>1) label(width-12, h-6, days.at(-1).date.slice(5), "end");
+        svg.append(axisLabel(days[0].date.slice(5), left, h - 6));
+        if (days.length > 1) svg.append(axisLabel(days.at(-1).date.slice(5), width - 12, h - 6, "end"));
         cross = svgEl("line", { y1:top, y2:bottom, class:"trend-cross" });
         svg.append(cross);
         cursor(selected);

@@ -19,7 +19,9 @@ from sleepscape.storage.analysis import ANALYSIS_TABLES, analysis_available, val
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, PAYLOAD_TABLES
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available, validate_index
 from sleepscape.storage.environment_segments import TABLE as SEGMENTS
+from sleepscape.storage.reader import DashboardReader
 from sleepscape.storage.reports import write_private_json
+from sleepscape.storage.repository import Repository
 from sleepscape.storage.schema import BASE_TABLES as TABLES
 from sleepscape.storage.sleep_analysis import (
     REPORT_TABLES,
@@ -293,3 +295,19 @@ def backup_and_check_restore(settings: Settings) -> tuple[dict, dict]:
     saved = create_backup(settings)
     restored = check_restore(settings, Path(saved["backup_path"]))
     return saved, restored
+
+
+def prepare_optional_schema(settings: Settings, available, migrate) -> dict:
+    """Explicitly prepare an optional schema that supports a fresh database."""
+    directory = settings.data_dir
+    with DashboardReader(directory) as reader:
+        if reader.present and available(reader.connection):
+            return {"status": "already_initialized"}
+        new_database = not reader.present
+    if new_database:
+        require_capacity(directory, "write")
+        with Repository(directory):
+            pass
+    backup_and_check_restore(settings)
+    migrate(directory)
+    return {"status": "initialized", "backup_verified": True}

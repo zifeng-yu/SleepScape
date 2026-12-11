@@ -5,32 +5,32 @@ week is a checkpoint. Neither the daily scheduler nor dashboard calls this use c
 """
 
 import csv
-import os
-import tempfile
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sleepscape.adapters.catalog import daily_request, range_request
 from sleepscape.adapters.garmin import GarminError, GarminGateway
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.normalize import normalize
 from sleepscape.domain.personal_exercise import exercise_day, valid_daily_summary
+from sleepscape.domain.personal_trend import METRICS
 from sleepscape.services.collection import collection_lock, fetch_activity_pages
+from sleepscape.services.personal_trend import select_health_metrics
 from sleepscape.storage.daily_runtime import cooldown, defer_until
 from sleepscape.storage.ledger import private_directory
-from sleepscape.storage.reports import read_private_json, write_private_json
+from sleepscape.storage.reports import private_text_output, read_private_json, write_private_json
 from sleepscape.storage.usage import require_capacity
 
 DAY = timedelta(days=1)
-HEALTH_FIELDS = ["date", "sleep_avg_hr", "resting_hr", "hrv_ms", "stress"]
+HEALTH_FIELDS = ["date", *METRICS]
 EXERCISE_FIELDS = ["date", "complete", "run_count", "run_km", "other_minutes", "steps"]
 
 
 def _week(settings, gateway, start, end):
-    days = [start + i * DAY for i in range((end - start).days + 1)]
-    health = {d.isoformat(): {"date": d.isoformat()} for d in days}
-    summaries, activities = {}, defaultdict(list)
+    days = dates(start, end)
+    summaries = {d.isoformat(): {} for d in days}
+    activities = defaultdict(list)
 
     def records(q):
         require_capacity(settings.data_dir, "write")
@@ -46,60 +46,43 @@ def _week(settings, gateway, start, end):
             raise ValueError("personal_source_invalid")
         return batch.records
 
-    for resource, kind, source, dest in (
-        ("sleep_summaries", "sleep", "average_heart_rate", "sleep_avg_hr"),
-        ("hrv_summaries", "hrv_daily", "night_average_ms", "hrv_ms"),
-        ("stress", "stress_daily", "average_stress", "stress"),
-    ):
-        for r in records(range_request(resource, start, end)):
-            if r["kind"] == kind and r["date"] in health:
-                health[r["date"]][dest] = r["data"].get(source)
-
-    for r in records(range_request("daily_summaries", start, end)):
-        if r["kind"] == "daily_summary" and r["date"] in health:
-            summaries[r["date"]] = r["data"]
-            if r["data"].get("average_stress") is not None:
-                health[r["date"]]["stress"] = r["data"]["average_stress"]
-    legacy = {}
-    for d in days:
-        for r in records(daily_request("daily", d)):
-            if r["kind"] == "daily_summary_legacy" and r["date"] == d.isoformat():
-                legacy[r["date"]] = r["data"]
-                health[r["date"]]["resting_hr"] = r["data"].get("resting_heart_rate")
-    for r in records(range_request("activities", start, end)):
-        if r["kind"] == "activity":
-            if r["date"] not in health:
+    requests = [
+        range_request(resource, start, end)
+        for resource in ("sleep_summaries", "hrv_summaries", "stress", "daily_summaries")
+    ]
+    requests.extend(daily_request("daily", d) for d in days)
+    for request in requests:
+        for row in records(request):
+            iso = row["date"]
+            if iso in summaries and request.start_date <= iso <= request.end_date:
+                summaries[iso][request.resource, row["kind"]] = row
+    for row in records(range_request("activities", start, end)):
+        if row["kind"] == "activity":
+            if row["date"] not in summaries:
                 raise ValueError("personal_activity_date_invalid")
-            activities[r["date"]].append(r["data"])
+            activities[row["date"]].append(row["data"])
 
-    exercise = []
-    for iso in health:
-        summary = summaries.get(iso, {})
-        steps = summary.get("steps")
-        alternate = legacy.get(iso, {})
+    health, exercise = [], []
+    for iso, rows in summaries.items():
+        selected = select_health_metrics(rows, {}, day_finished=True)
+        health.append({"date": iso, **{metric: selected.get(metric) for metric in METRICS}})
+        summary = rows.get(("daily_summaries", "daily_summary"), {}).get("data", {})
+        legacy = rows.get(("daily", "daily_summary_legacy"), {}).get("data", {})
         day = exercise_day(
             activities[iso],
-            complete=valid_daily_summary(summary) or valid_daily_summary(alternate),
-            steps=steps if steps is not None else alternate.get("steps"),
+            complete=valid_daily_summary(summary) or valid_daily_summary(legacy),
+            steps=summary.get("steps"),
+            fallback_steps=legacy.get("steps"),
         )
         exercise.append({"date": iso, **day, "complete": int(day["complete"])})
-    return {"health": list(health.values()), "exercise": exercise}
+    return {"health": health, "exercise": exercise}
 
 
 def _export_csv(path, fields, rows):
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=path.parent, encoding="utf-8", newline="", delete=False
-    ) as f:
-        temporary = Path(f.name)
-        try:
-            writer = csv.DictWriter(f, fieldnames=fields)
-            writer.writeheader()
-            writer.writerows(rows)
-            f.flush()
-            os.fsync(f.fileno())
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+    with private_text_output(path) as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def collect_baseline_inputs(settings, start: date, end: date, *, refresh=False):

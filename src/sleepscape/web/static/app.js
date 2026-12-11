@@ -15,6 +15,7 @@ import {
     shiftDate,
     duration,
     numericText,
+    signedNumericText,
     createTimeFormatter,
 } from "./format.js";
 import { TimelineChart } from "./timeline.js";
@@ -450,7 +451,7 @@ function metricCard(title, key, symbol, night) {
                 el(
                     "span",
                     "delta",
-                    `${comparison.change_percent > 0 ? "+" : ""}${numericText(comparison.change_percent, 1)}%`,
+                    `${signedNumericText(comparison.change_percent)}%`,
                 ),
             );
             sub.append(el("span", "", "较此前30日日均"));
@@ -1213,7 +1214,7 @@ function renderHistoryTable(items, readable, redraw) {
                     key === "sleep_seconds"
                         ? duration(metric.value)
                         : key === "change_percent"
-                          ? `${metric.value > 0 ? "+" : ""}${numericText(metric.value, 1)}%`
+                          ? `${signedNumericText(metric.value)}%`
                           : `${numericText(metric.value, key === "training_load" ? 1 : 0)}${key === "night_average_hrv" ? " ms" : key === "average_heart_rate" ? " 次/分" : ""}`;
             const cell = el("td", "", value);
             cell.title = `${stateName(metric.state || "missing")}${metric.reason ? ` · ${reason(metric.reason)}` : ""}`;

@@ -1,7 +1,7 @@
 /* Pure daily multi-panel SVG trend chart; safe DOM, no fetch or application state. */
-import { el, add } from "./dom.js";
+import { el, add, svgEl } from "./dom.js";
+import { number as finite } from "./format.js";
 
-const NS = "http://www.w3.org/2000/svg";
 const LEFT = 48;
 const HEIGHT = 230;
 const TOP = 16;
@@ -50,16 +50,6 @@ const PANELS = [
         ],
     },
 ];
-
-export function svgEl(tag, attrs = {}) {
-    const node = document.createElementNS(NS, tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
-    return node;
-}
-
-function finite(value) {
-    return typeof value === "number" && Number.isFinite(value);
-}
 
 function movingAverage(values, window = 7) {
     return values.map((_, index) => {
@@ -110,6 +100,22 @@ export function range(values) {
         ticks.push(Math.round(value * 100) / 100);
     }
     return { min: low, max: high > low ? high : low + step, ticks };
+}
+
+export function axisLabel(text, x, y, anchor = "start") {
+    const label = svgEl("text", { x, y, "text-anchor": anchor, class: "trend-axis" });
+    label.textContent = text;
+    return label;
+}
+
+export function drawValueGrid(svg, ticks, yOf, left, right, labelX, format = String) {
+    for (const value of ticks) {
+        const y = yOf(value);
+        svg.append(
+            svgEl("line", { x1: left, y1: y, x2: right, y2: y, class: "trend-grid" }),
+            axisLabel(format(value), labelX, y + 4, "end"),
+        );
+    }
 }
 
 export function pathFor(values, xOf, yOf, color, width, opacity) {
@@ -185,20 +191,10 @@ function buildPanel(cfg, days) {
         tooltip.hidden = true;
         const width = Math.max(1, chartWidth - LEFT - (right ? 62 : 22));
         const xOf = (index) => LEFT + (days.length === 1 ? width / 2 : index * width / (days.length - 1));
-        for (const value of left.ticks) {
-            const y = yLeft(value);
-            svg.append(svgEl("line", { x1: LEFT, y1: y, x2: LEFT + width, y2: y, class: "trend-grid" }));
-            const tick = svgEl("text", { x: LEFT - 10, y: y + 4, "text-anchor": "end", class: "trend-axis" });
-            tick.textContent = String(value);
-            svg.append(tick);
-        }
+        drawValueGrid(svg, left.ticks, yLeft, LEFT, LEFT + width, LEFT - 10);
         if (right) {
-            for (const value of right.ticks) {
-                const y = yRight(value);
-                const tick = svgEl("text", { x: LEFT + width + 17, y: y + 4, class: "trend-axis" });
-                tick.textContent = String(value);
-                svg.append(tick);
-            }
+            for (const value of right.ticks)
+                svg.append(axisLabel(value, LEFT + width + 17, yRight(value) + 4));
         }
 
         const monthTicks = [];
@@ -219,14 +215,7 @@ function buildPanel(cfg, days) {
             previousTick = xOf(index);
             const x = xOf(index);
             svg.append(svgEl("line", { x1: x, y1: TOP, x2: x, y2: TOP + HEIGHT, class: "trend-grid", opacity: 0.5 }));
-            const label = svgEl("text", {
-                x,
-                y: TOP + HEIGHT + 20,
-                "text-anchor": index === 0 ? "start" : "middle",
-                class: "trend-axis",
-            });
-            label.textContent = days[index].date.slice(5);
-            svg.append(label);
+            svg.append(axisLabel(days[index].date.slice(5), x, TOP + HEIGHT + 20, index === 0 ? "start" : "middle"));
         }
         svg.append(svgEl("line", { x1: LEFT, y1: TOP + HEIGHT, x2: LEFT + width, y2: TOP + HEIGHT, class: "trend-axis-line" }));
 

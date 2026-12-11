@@ -1,7 +1,6 @@
 """Explicit baseline administration and read-only personal trend projection."""
 
 import hashlib
-import math
 import os
 import stat
 from collections import defaultdict
@@ -9,26 +8,23 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import require_visible_night, visible_start
 from sleepscape.domain.personal_exercise import exercise_day, valid_daily_summary
 from sleepscape.domain.personal_trend import calculate_trend, valid_metric_value, validate_baseline
 from sleepscape.json_codec import load_unique_json
-from sleepscape.services.backup import backup_and_check_restore
+from sleepscape.services.backup import prepare_optional_schema
+from sleepscape.services.trend import RESTING_HR_SOURCES
 from sleepscape.storage import personal_trend as store
 from sleepscape.storage.personal_trend import PersonalTrendError
 from sleepscape.storage.reader import SUCCESS, DashboardReader
-from sleepscape.storage.repository import Repository
-from sleepscape.storage.usage import require_capacity
 
 FIELDS = {
     "sleep_avg_hr": (
         ("sleep", "sleep", "average_heart_rate"),
         ("sleep_summaries", "sleep", "average_heart_rate"),
     ),
-    "resting_hr": (
-        ("daily", "daily_summary_legacy", "resting_heart_rate"),
-        ("heart_rate", "heart_rate_daily", "resting_bpm"),
-    ),
+    "resting_hr": RESTING_HR_SOURCES,
     "hrv_ms": (
         ("hrv", "hrv_daily", "night_average_ms"),
         ("hrv_summaries", "hrv_daily", "night_average_ms"),
@@ -38,20 +34,13 @@ FIELDS = {
         ("stress", "stress_daily", "average_stress"),
     ),
 }
+TREND_RESOURCES = {"activities"} | {
+    resource for fields in FIELDS.values() for resource, _, _ in fields
+}
 
 
 def prepare_personal_trend(settings):
-    with DashboardReader(settings.data_dir) as reader:
-        if reader.present and store.available(reader.connection):
-            return {"status": "already_initialized"}
-        fresh = not reader.present
-    if fresh:
-        require_capacity(settings.data_dir, "write")
-        with Repository(settings.data_dir):
-            pass
-    backup_and_check_restore(settings)
-    store.migrate(settings.data_dir)
-    return {"status": "initialized", "backup_verified": True}
+    return prepare_optional_schema(settings, store.available, store.migrate)
 
 
 def import_baseline(settings, path: Path, expected_sha256: str, *, preview=False):
@@ -118,14 +107,11 @@ def baseline_status(settings):
     }
 
 
-def _numeric(value):
-    return type(value) in (int, float) and math.isfinite(value)
-
-
-def _health_day(records, attempts, day, today):
+def select_health_metrics(records, attempts, *, day_finished):
+    """Apply the same usable-field priority to local baseline inputs and live observations."""
     values = {"sources": {}, "stale": {}}
     for metric, candidates in FIELDS.items():
-        if metric == "stress" and day >= today:
+        if metric == "stress" and not day_finished:
             continue
         for resource, kind, field in candidates:
             row = records.get((resource, kind))
@@ -155,25 +141,20 @@ def _exercise_day(records, activities, attempts, day, today, zone):
         and not any(issue.get("severity") == "error" for issue in activity_attempt["issues"])
         and _ended_fetch(activity_attempt, day, zone)
     )
-    steps = None
-    full_daily = False
-    for resource, kind in (("daily_summaries", "daily_summary"), ("daily", "daily_summary_legacy")):
-        row = records.get((resource, kind))
-        if not row:
-            continue
-        data = row["data"]
-        value = data.get("steps")
-        if _numeric(value) and value >= 0 and int(value) == value and steps is None:
-            steps = int(value)
-        # A morning wake-only legacy snapshot is not an all-day summary.
-        if (
-            valid_daily_summary(data)
-            and _ended_fetch(row, day, zone)
-            and attempts.get(resource, {}).get("status") in SUCCESS
-        ):
-            full_daily = True
+    summary = records.get(("daily_summaries", "daily_summary"))
+    legacy = records.get(("daily", "daily_summary_legacy"))
+    full_daily = any(
+        row
+        and valid_daily_summary(row["data"])
+        and _ended_fetch(row, day, zone)
+        and attempts.get(resource, {}).get("status") in SUCCESS
+        for resource, row in (("daily_summaries", summary), ("daily", legacy))
+    )
     return exercise_day(
-        activities, complete=bool(day < today and pages and full_daily), steps=steps
+        activities,
+        complete=bool(day < today and pages and full_daily),
+        steps=summary["data"].get("steps") if summary else None,
+        fallback_steps=legacy["data"].get("steps") if legacy else None,
     )
 
 
@@ -189,17 +170,7 @@ def _span(reader, first, last, today, zone):
     latest = defaultdict(dict)
     for attempt in reader.attempts(first, last):
         resource = attempt["resource"]
-        if resource not in {
-            "daily_summaries",
-            "daily",
-            "sleep",
-            "hrv",
-            "hrv_summaries",
-            "sleep_summaries",
-            "stress",
-            "heart_rate",
-            "activities",
-        }:
+        if resource not in TREND_RESOURCES:
             continue
         day = max(first, date.fromisoformat(attempt["start_date"]))
         final = min(last, date.fromisoformat(attempt["end_date"]))
@@ -207,12 +178,10 @@ def _span(reader, first, last, today, zone):
             latest[day][resource] = attempt
             day += timedelta(days=1)
     health, exercise = {}, {}
-    day = first
-    while day <= last:
+    for day in dates(first, last):
         iso = day.isoformat()
-        health[iso] = _health_day(records[iso], latest[day], day, today)
+        health[iso] = select_health_metrics(records[iso], latest[day], day_finished=day < today)
         exercise[iso] = _exercise_day(records[iso], activities[iso], latest[day], day, today, zone)
-        day += timedelta(days=1)
     return health, exercise
 
 

@@ -25,9 +25,28 @@ def test_partial_exercise_is_not_a_rest_day():
     assert not valid_daily_summary({"body_battery_at_wake": 35})
     assert not valid_daily_summary({"steps": 0, "includes_wellness_data": False})
     assert valid_daily_summary({"steps": 0})
+    assert exercise_day([], complete=True, steps=-1, fallback_steps=9)["steps"] == 9
 
 
-def test_workstation_collection_reuses_success_and_never_writes_shared_facts(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("summary", "expected_km"),
+    [
+        ({"average_stress": 101}, None),
+        ({"steps": 0.5}, None),
+        ({"average_stress": 0}, 0),
+        ({"average_stress": 100}, 0),
+        ({"average_stress": 101, "wellness_duration_seconds": 0}, 0),
+    ],
+)
+def test_empty_activity_day_requires_valid_daily_evidence(summary, expected_km):
+    activity = exercise_day([], complete=valid_daily_summary(summary), steps=summary.get("steps"))
+    assert activity["run_km"] == expected_km
+
+
+@pytest.mark.parametrize(("summary_stress", "expected_stress"), [(0, "0"), (101, "12")])
+def test_workstation_collection_reuses_success_and_never_writes_shared_facts(
+    tmp_path, monkeypatch, summary_stress, expected_stress
+):
     settings = Settings(_env_file=None, data_dir=tmp_path)
     calls = []
 
@@ -47,7 +66,7 @@ def test_workstation_collection_reuses_success_and_never_writes_shared_facts(tmp
 
     def normalized(q, payload, zone):
         sample = {
-            "daily_summaries": ("daily_summary", {"steps": 0, "average_stress": 0}),
+            "daily_summaries": ("daily_summary", {"steps": 0, "average_stress": summary_stress}),
             "daily": ("daily_summary_legacy", {"resting_heart_rate": 49}),
             "hrv_summaries": ("hrv_daily", {"night_average_ms": 58}),
             "stress": ("stress_daily", {"average_stress": 12}),
@@ -66,7 +85,7 @@ def test_workstation_collection_reuses_success_and_never_writes_shared_facts(tmp
     target = tmp_path / "reports" / "personal-trend" / f"{DAY}_{DAY}"
     assert target.parent.stat().st_mode & 0o777 == 0o700
     with (target / "daily.csv").open() as f:
-        assert next(csv.DictReader(f))["stress"] == "0"
+        assert next(csv.DictReader(f))["stress"] == expected_stress
     with (target / "exercise-days.csv").open() as f:
         assert next(csv.DictReader(f))["complete"] == "1"
     original = calls.copy()

@@ -1,26 +1,12 @@
 """Explicit preparation and selected-date access for personal morning ratings."""
 
 from sleepscape.domain.dashboard_dates import require_visible_night
-from sleepscape.services.backup import backup_and_check_restore
+from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.storage import morning_feeling
-from sleepscape.storage.reader import DashboardReader
-from sleepscape.storage.repository import Repository
-from sleepscape.storage.usage import require_capacity
 
 
 def prepare(settings):
-    directory = settings.data_dir
-    with DashboardReader(directory) as reader:
-        if reader.present and morning_feeling.available(reader.connection):
-            return {"status": "already_initialized"}
-        new_database = not reader.present
-    if new_database:
-        require_capacity(directory, "write")
-        with Repository(directory):
-            pass
-    backup_and_check_restore(settings)
-    morning_feeling.migrate(directory)
-    return {"status": "initialized", "backup_verified": True}
+    return prepare_optional_schema(settings, morning_feeling.available, morning_feeling.migrate)
 
 
 def get(settings, day):

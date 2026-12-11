@@ -1,13 +1,15 @@
 """Personal Garmin reference distributions and descriptive comparisons."""
 
 import hashlib
-import json
 import math
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from functools import cache
 from statistics import median
+
+from sleepscape.domain.calendar import dates as calendar_dates
+from sleepscape.json_codec import canonical_json
 
 METRICS = ("sleep_avg_hr", "resting_hr", "hrv_ms", "stress")
 LABELS = dict(zip(METRICS, ("睡眠平均心率", "静息心率", "夜间 HRV", "全天压力"), strict=True))
@@ -17,10 +19,20 @@ PRIOR_YEAR = (date(2025, 11, 1), date(2025, 11, 30))
 DAY = timedelta(days=1)
 ALGORITHM = "personal-range-1"
 SOURCE = "garmin-daily-observations-1"
+MIN_GROUP_BAND_DAYS = 30
+MIN_WEEK_WINDOWS = 28
 
 
-def _days(start, end):
-    return (start + DAY * i for i in range((end - start).days + 1))
+def _baseline_coverage(n, months):
+    return n >= 70 and min(months.values()) >= 15
+
+
+def _group_coverage(n, weeks):
+    return n >= 12 and weeks >= 4
+
+
+def _run_distance_group(km):
+    return 0 if km == 0 else 1 + bisect_right([5, 10], km)
 
 
 def _finite(v):
@@ -81,14 +93,14 @@ def _exercise_reader(exercise):
     @cache
     def read(d):
         row = daily(d)
-        dates = list(_days(d - DAY * 27, d))
+        dates = calendar_dates(d - DAY * 27, d)
         missing = [x.isoformat() for x in dates if daily(x)["run_km"] is None]
         week = [daily(x)["run_km"] for x in dates[-7:]]
         week_km = sum(week) if None not in week else None
         weekly_km = None if missing else sum(daily(x)["run_km"] for x in dates) / 4
         group = None
         if weekly_km is not None and row["other_minutes"] is not None:
-            acute = 0 if row["run_km"] == 0 else 1 + bisect_right([5, 10], row["run_km"])
+            acute = _run_distance_group(row["run_km"])
             chronic = bisect_right([5, 15, 30, 50], weekly_km)
             group = f"{acute}-{chronic}-{int(row['other_minutes'] >= 30)}"
         return {
@@ -108,7 +120,7 @@ def _background(d, k):
 
 def _reference(health, read_exercise, span):
     start, end = span
-    dates = list(_days(start, end))
+    dates = calendar_dates(start, end)
     metrics = {}
     for k in METRICS:
         values = {d: v for d in dates if (v := _health(health, d, k)) is not None}
@@ -123,25 +135,27 @@ def _reference(health, read_exercise, span):
         for key, rows in groups.items():
             n = len(rows)
             weeks = len({d.isocalendar()[:2] for d, _, _ in rows})
-            allowed = n >= 12 and weeks >= 4
+            allowed = _group_coverage(n, weeks)
             group_stats[key] = {
                 "n": n,
                 "weeks": weeks,
-                **_band([v for _, v, _ in rows], allowed, allowed and n >= 30),
+                **_band([v for _, v, _ in rows], allowed, allowed and n >= MIN_GROUP_BAND_DAYS),
                 "run_km_median": median(km for _, _, km in rows) if allowed else None,
             }
         differences = []
         for d in dates[13:]:
-            recent = [values.get(x) for x in _days(d - DAY * 13, d)]
+            recent = [values.get(x) for x in calendar_dates(d - DAY * 13, d)]
             if None not in recent:
                 differences.append(abs(median(recent[7:]) - median(recent[:7])))
-        enough = len(values) >= 70 and min(month_counts.values()) >= 15
+        enough = _baseline_coverage(len(values), month_counts)
         metrics[k] = {
             "n": len(values),
             "months": month_counts,
             **_band(values.values(), enough, enough),
             "week_windows": len(differences),
-            "week_noise": _quantile(differences, 0.9) if len(differences) >= 28 else None,
+            "week_noise": _quantile(differences, 0.9)
+            if len(differences) >= MIN_WEEK_WINDOWS
+            else None,
             "groups": group_stats,
         }
     return {"start": start.isoformat(), "end": end.isoformat(), "metrics": metrics}
@@ -149,9 +163,7 @@ def _reference(health, read_exercise, span):
 
 def _digest(package):
     body = {k: v for k, v in package.items() if k != "digest"}
-    encoded = json.dumps(
-        body, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("ascii")
+    encoded = canonical_json(body, ensure_ascii=True).encode("ascii")
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -160,7 +172,7 @@ def make_baseline(health, exercise, *, version, generated_at, include_extended=F
     start, end = PRIOR_YEAR
     prior_year = {}
     for k in METRICS:
-        sample = [v for d in _days(start, end) if (v := _health(health, d, k)) is not None]
+        sample = [v for d in calendar_dates(start, end) if (v := _health(health, d, k)) is not None]
         prior_year[k] = {
             "start": start.isoformat(),
             "end": end.isoformat(),
@@ -208,7 +220,7 @@ def _check_reference(ref, span):
     start, end = span
     _check((ref["start"], ref["end"]) == (start.isoformat(), end.isoformat()))
     _keys(ref["metrics"], METRICS)
-    dates = list(_days(start, end))
+    dates = calendar_dates(start, end)
     month_max = defaultdict(int)
     for d in dates:
         month_max[d.isoformat()[:7]] += 1
@@ -220,11 +232,15 @@ def _check_reference(ref, span):
             _count(v, month_max[m])
         _count(agg["n"], len(dates))
         _check(sum(agg["months"].values()) == agg["n"])
-        enough = agg["n"] >= 70 and min(agg["months"].values()) >= 15
+        enough = _baseline_coverage(agg["n"], agg["months"])
         _check_band(agg, k, enough, enough)
         _count(agg["week_windows"], max(0, agg["n"] - 13))
         noise = agg["week_noise"]
-        _check((_finite(noise) and noise >= 0) if agg["week_windows"] >= 28 else noise is None)
+        _check(
+            (_finite(noise) and noise >= 0)
+            if agg["week_windows"] >= MIN_WEEK_WINDOWS
+            else noise is None
+        )
         valid_groups = {f"{a}-{b}-{c}" for a in range(4) for b in range(5) for c in range(2)}
         _check(type(agg["groups"]) is dict and agg["groups"].keys() <= valid_groups)
         for group_id, group in agg["groups"].items():
@@ -232,12 +248,12 @@ def _check_reference(ref, span):
             _count(group["n"], agg["n"])
             _count(group["weeks"], min(week_max, group["n"]))
             _check(0 < group["n"] <= group["weeks"] * 7)
-            enough = group["n"] >= 12 and group["weeks"] >= 4
-            _check_band(group, k, enough, enough and group["n"] >= 30)
+            enough = _group_coverage(group["n"], group["weeks"])
+            _check_band(group, k, enough, enough and group["n"] >= MIN_GROUP_BAND_DAYS)
             km = group["run_km_median"]
             _check((_finite(km) and km >= 0) if enough else km is None)
             if enough:
-                implied_acute = 0 if km == 0 else 1 + bisect_right([5, 10], km)
+                implied_acute = _run_distance_group(km)
                 _check(group_id.startswith(f"{implied_acute}-"))
         _check(sum(g["n"] for g in agg["groups"].values()) <= agg["n"])
 
@@ -319,7 +335,7 @@ def _point_reader(health, exercise_for, cohorts, today):
         value = None if (k == "stress" and d >= today) else _health(health, d, k)
         bg_day = _background(d, k)
         bg = exercise_for(bg_day)
-        values = [_health(health, x, k) for x in _days(d - DAY * 6, d)]
+        values = [_health(health, x, k) for x in calendar_dates(d - DAY * 6, d)]
         values = [v for v in values if v is not None]
         matches = {}
         position = None
@@ -359,7 +375,7 @@ def _point_reader(health, exercise_for, cohorts, today):
 
 
 def _window(point, k, start, end, cohorts, minimum):
-    dates = list(_days(start, end))
+    dates = calendar_dates(start, end)
     observed = [(d, v) for d in dates if (v := point(d, k))["value"] is not None]
     matches = {}
     for name, ref in cohorts.items():
@@ -457,7 +473,7 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
             "exercise": exercise_for(d),
             "metrics": {k: point(d, k) for k in METRICS},
         }
-        for d in _days(start, end)
+        for d in calendar_dates(start, end)
     ]
     metrics = {}
     for k in METRICS:
