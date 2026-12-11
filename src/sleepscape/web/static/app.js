@@ -23,6 +23,7 @@ import { environmentPanel, environmentStatusPanel } from "./environment.js";
 import { disposeEventAudio, eventsPanel as renderEventsPanel, revealEvent } from "./events.js";
 import { dailyStatusPanel } from "./daily.js";
 import { trendView } from "./trend.js";
+import { personalTrendView } from "./personal-trend.js";
 import { reportSummary } from "./report.js";
 import { maintenanceStatusPanel } from "./maintenance.js";
 import {
@@ -50,6 +51,8 @@ const state = {
     timeline: null,
     chart: null,
     historyDays: 7,
+    personalEnd: null,
+    personalDays: 30,
     historyFeeling: "all",
     sort: "date",
     sortDirection: -1,
@@ -78,10 +81,12 @@ function historyDate(date) {
 
 function readURL() {
     const params = new URLSearchParams(location.search);
-    state.view = ["night", "history", "status", "trend"].includes(params.get("view"))
+    state.view = ["night", "history", "status", "trend", "personal-trend"].includes(params.get("view"))
         ? params.get("view")
         : "night";
     state.date = validDate(params.get("date")) ? params.get("date") : null;
+    state.personalEnd = validDate(params.get("end")) ? params.get("end") : null;
+    state.personalDays = params.get("days") === "90" ? 90 : 30;
     // Preserve every allowed ID plus separators when restoring all 80 series.
     const seriesIDs = (name) => new Set((params.get(name) || "").slice(0, 80 * 221)
         .split(",").slice(0, 80).filter((value) => state.metricsLoaded
@@ -93,12 +98,16 @@ function readURL() {
 function writeURL(replace = false) {
     const params = new URLSearchParams();
     params.set("view", state.view);
-    if (state.date) params.set("date", state.date);
+    if (state.date && state.view !== "personal-trend") params.set("date", state.date);
     if (state.hidden.size)
         params.set("hidden", [...state.hidden].sort().join(","));
     if (state.visible.size)
         params.set("visible", [...state.visible].sort().join(","));
     if (state.view === "history") params.set("days", String(state.historyDays));
+    if (state.view === "personal-trend") {
+        if (state.personalEnd) params.set("end", state.personalEnd);
+        params.set("days", String(state.personalDays));
+    }
     const url = `${location.pathname}?${params}`;
     if (location.pathname + location.search !== url)
         history[replace ? "replaceState" : "pushState"]({}, "", url);
@@ -110,7 +119,10 @@ function updateNav() {
             a.setAttribute("aria-current", "page");
         else a.removeAttribute("aria-current");
         const params = new URLSearchParams({ view: a.dataset.view });
-        if (state.date) params.set("date", state.date);
+        if (a.dataset.view === "personal-trend") {
+            if (state.personalEnd) params.set("end", state.personalEnd);
+            params.set("days", String(state.personalDays));
+        } else if (state.date) params.set("date", state.date);
         a.href = `${location.pathname}?${params}`;
     });
 }
@@ -172,6 +184,7 @@ async function loadView(refreshStatus = false) {
             "数据状态",
             "查看采集进度、可用字段与数据新鲜度。",
         ],
+        "personal-trend": ["PERSONAL TRENDS", "个人趋势对照", "用自己的历史范围与运动记录，观察近期变化。"],
         trend: [
             "PHYSIOLOGICAL TREND",
             "生理趋势",
@@ -249,6 +262,10 @@ async function loadView(refreshStatus = false) {
         }
         if (state.view === "history") {
             await loadHistory(generation);
+            return;
+        }
+        if (state.view === "personal-trend") {
+            await loadPersonalTrend(generation);
             return;
         }
         if (state.view === "trend") {
@@ -1000,6 +1017,27 @@ async function loadHistory(generation) {
         (item) => !dashboardStartDate() || item.date >= dashboardStartDate(),
     );
     renderHistory(items, result.review, start, !result.next_cursor);
+}
+async function loadPersonalTrend(generation) {
+    const today = time.localInput(Date.now()).slice(0, 10);
+    const earliest = dashboardStartDate() || FIRST_WAKE_DATE;
+    if (state.personalEnd) {
+        state.personalEnd = state.personalEnd < earliest ? earliest : state.personalEnd > today ? today : state.personalEnd;
+        writeURL(true);
+    }
+    const query = new URLSearchParams({ days: String(state.personalDays) });
+    if (state.personalEnd) query.set("end", state.personalEnd);
+    const signal = state.abort.signal;
+    const data = await api(`personal-trend?${query}`, signal);
+    if (generation !== state.generation) return;
+    const change = (end, days) => {
+        if (!validDate(end) || end < earliest || end > data.today) return;
+        state.personalEnd = end;
+        state.personalDays = days;
+        writeURL();
+        loadView();
+    };
+    content.replaceChildren(personalTrendView(data, state.personalDays, change, signal));
 }
 async function loadTrend(generation) {
     let data;

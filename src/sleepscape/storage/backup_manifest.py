@@ -55,6 +55,7 @@ ERROR_CODES = frozenset(
         "backup_sleep_review_schema_invalid",
         "backup_sleep_review_invalid",
         "backup_morning_feeling_invalid",
+        "backup_personal_trend_invalid",
         "backup_restore_counts_mismatch",
     }
 )

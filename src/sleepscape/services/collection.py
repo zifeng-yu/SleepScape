@@ -108,18 +108,7 @@ def collection_lock(data_dir: Path):
 
 
 def collect_activities(gateway, repository: Repository, run_id: str, request: DataRequest):
-    pages, signatures, activity_ids = [], set(), set()
-    limit = int(request.params["limit"])
-    for page_index in range(50):
-        _write_capacity(repository.data_dir)
-        params = {**request.params, "start": page_index * limit}
-        page_request = replace(
-            request,
-            resource="activities_page",
-            key=f"{request.key}:offset={page_index * limit}",
-            params=params,
-        )
-        result = gateway.fetch(page_request)
+    def save_page(result):
         payload = result.payload
         valid = isinstance(payload, list)
         _write_capacity(repository.data_dir)
@@ -134,6 +123,28 @@ def collect_activities(gateway, repository: Repository, run_id: str, request: Da
                 }
             ),
         )
+
+    return fetch_activity_pages(gateway, request, repository.data_dir, save_page=save_page)
+
+
+def fetch_activity_pages(gateway, request, data_dir, *, save_page=None):
+    """Fetch the guarded page sequence; the caller owns private persistence."""
+    pages, signatures, activity_ids = [], set(), set()
+    limit = int(request.params["limit"])
+    for page_index in range(50):
+        _write_capacity(data_dir)
+        params = {**request.params, "start": page_index * limit}
+        page_request = replace(
+            request,
+            resource="activities_page",
+            key=f"{request.key}:offset={page_index * limit}",
+            params=params,
+        )
+        result = gateway.fetch(page_request)
+        payload = result.payload
+        valid = isinstance(payload, list)
+        if save_page is not None:
+            save_page(result)
         if not valid:
             raise GarminError("activity_page_invalid_shape")
         signature = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()

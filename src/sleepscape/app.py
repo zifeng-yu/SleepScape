@@ -203,6 +203,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _day(end)
         return {**_query(trend_view, settings, end, days), "demo": settings.demo}
 
+    @app.get("/api/v1/personal-trend")
+    def personal_trend(
+        end: date | None = None,
+        days: Annotated[int, Query(ge=30, le=90)] = 30,
+    ):
+        from sleepscape.services.personal_trend import personal_trend_view
+
+        if days not in (30, 90):
+            raise HTTPException(422, "invalid_personal_trend_window")
+        if end is not None and _day(end) > datetime.now(ZoneInfo(settings.timezone)).date():
+            raise HTTPException(422, "invalid_personal_trend_window")
+        return {**_query(personal_trend_view, settings, end, days), "demo": settings.demo}
+
     @app.get("/api/v1/environment/timeline")
     def environment_timeline_view(
         start: Annotated[datetime, Query(alias="from")],

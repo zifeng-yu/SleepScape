@@ -56,6 +56,7 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |
 | 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。`trend.js` 与 `trend-chart.js` 渲染第四看板四面板每日趋势。 |
 | 生理趋势 | `domain/hr_segments.py` 纯分段计算，`storage/trend.py` 可选派生表，`services/trend.py` 只读投影与显式维护。原生指标复用既有标准化记录；GET 不迁移、不联网，日任务在采集锁外更新派生值。 |
+| 个人趋势对照 | 本机通过受控 Garmin 适配器将资料整理为逐日 CSV、提取分布。云端可选的 personal_trend 表组保管各版聚合包与当前指针；领域层负责日窗、运动分组和统计。服务在只读快照中合并包与当前可见记录，静态模块按需绘图。 |
 
 ## 存储和运行边界
 

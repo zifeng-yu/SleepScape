@@ -156,6 +156,29 @@ uv run --locked sleepscape trend-backfill --start 2026-08-01 --end 2026-12-09
 
 打开 `/sleep?view=trend` 查看结果。检查当日静息心率时查看同来源日的心率摘要。若前一日非运动清醒心率仍为空，依次核对该日心率的抓取时间、日任务的 `trend` 阶段以及该日是否有有效样本。[字段与显示条件](data-contract.md#生理趋势视图合同)
 
+## 个人趋势对照管理
+
+从仓库根目录执行。本机采集原始历史参照，生产端仅使用统计包和已有的可见数据。已有等口径的私有逐日 CSV 时可直接从生成步骤开始；新采集检查点、覆盖及文件都保存在忽略的 `data/reports/personal-trend/`。夏季基线连同运动预热从 5 月 4 日取起；需要对照旧低跑量期及去年同期时，使用完整扩展窗口：
+
+```sh
+uv run --locked sleepscape personal-trend-collect --start 2025-08-04 --end 2026-08-31
+uv run --locked sleepscape personal-trend-build \
+  --health data/reports/personal-trend/2025-08-04_2026-08-31/daily.csv \
+  --exercise data/reports/personal-trend/2025-08-04_2026-08-31/exercise-days.csv \
+  --version 1 --include-extended --output data/reports/personal-trend/baseline-1.json
+```
+
+采集仅取已结束日，断线后重跑同一窗口可复用已完成周；重读已修订来源时加 `--refresh`。新输入使用新版本号和新文件名。生成命令返回整份文件的 SHA-256，由管理者在本机取得并单独用于云端比对。仅通过现有私有 SSH 路径传输该 JSON，服务器暂存目录使用 700、文件使用 600，并确保服务账号可以读。无需发送逐日 CSV。以下示例在生产目录以服务账号执行，先给 `BASELINE_SHA256` 赋本机生成命令返回的文件摘要：
+
+```sh
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-1.json --sha256 "$BASELINE_SHA256" --preview
+.venv/bin/sleepscape personal-trend-prepare
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-1.json --sha256 "$BASELINE_SHA256"
+.venv/bin/sleepscape personal-trend-status
+```
+
+重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，先看参照版本，再选择近 30 或 90 日。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
+
 ## 模型配置与连接核验
 
 新机器或轮换凭据时，在私有 `.env` 设置模型地址，并将 Key 保存到 `SLEEPSCAPE_LLM_KEY_FILE` 指定的普通文件，目录 700、文件 600，路径不得经过符号链接。现有机器可沿用私有配置。公开的模型映射和请求模式维护在 [models.toml](../configs/models.toml)，构建时随包分发。可选模式、配置优先级及供应商使用范围见[模型方案](plans/models.md)。

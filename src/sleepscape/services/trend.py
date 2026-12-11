@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sleepscape.domain.hr_segments import daily_segments
+from sleepscape.domain.personal_exercise import RUN_TYPES
 from sleepscape.services.backup import backup_and_check_restore
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.reader import DashboardReader, StorageReadError
@@ -18,7 +19,6 @@ from sleepscape.storage.repository import Repository
 from sleepscape.storage.usage import require_capacity
 
 MAX_DAYS = 131
-RUN_TYPES = {"running", "track_running", "treadmill_running", "trail_running", "indoor_running"}
 DISCLAIMER = "观察性时间关联，非因果证明；设备估算用于个人观测，非诊断或治疗建议。"
 
 

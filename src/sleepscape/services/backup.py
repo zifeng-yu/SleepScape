@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from sleepscape.config import Settings
 from sleepscape.domain.environment_integrity import validate_environment_row
-from sleepscape.storage import morning_feeling, weekly_review
+from sleepscape.storage import morning_feeling, personal_trend, weekly_review
 from sleepscape.storage.analysis import ANALYSIS_TABLES, analysis_available, validate_analysis
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, PAYLOAD_TABLES
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available, validate_index
@@ -114,6 +114,10 @@ def _counts(connection: sqlite3.Connection) -> dict[str, int]:
         review_tables = weekly_review.table_names(connection)
     except Exception:
         raise BackupError("backup_sleep_review_schema_invalid") from None
+    try:
+        personal_present = personal_trend.available(connection)
+    except ValueError:
+        raise BackupError("backup_personal_trend_invalid") from None
     selected = (
         TABLES
         + (("morning_feeling",) if "morning_feeling" in tables else ())
@@ -123,6 +127,7 @@ def _counts(connection: sqlite3.Connection) -> dict[str, int]:
         + (ANALYSIS_TABLES if analysis_present else ())
         + (REPORT_TABLES if reports_present else ())
         + ((REVISION_TABLE,) if revisions else ())
+        + (tuple(personal_trend.SQL) if personal_present else ())
         + review_tables
     )
     return {
@@ -164,6 +169,7 @@ def _validate(connection: sqlite3.Connection) -> dict[str, int]:
                 except (ValueError, TypeError, KeyError, RecursionError):
                     raise BackupError("backup_environment_payload_invalid") from None
     for schema, validator, error_code in (
+        ("personal_trend_packages", personal_trend.validate, "backup_personal_trend_invalid"),
         ("environment_index_schema", validate_index, "backup_environment_index_invalid"),
         ("analysis_schema", validate_analysis, "backup_analysis_invalid"),
         ("sleep_analysis_schema", validate_reports, "backup_sleep_analysis_invalid"),

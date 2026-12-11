@@ -7,7 +7,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [['list'], ['json', { outputFile: 'test-results/browser-report.json' }]],
-  use: { baseURL: 'http://127.0.0.1:8766', browserName: 'chromium',
+  use: { baseURL: 'http://127.0.0.1:8766', browserName: 'chromium', channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: {
     command: '.venv/bin/python tests/browser/serve_demo.py',

@@ -95,6 +95,24 @@ def main() -> None:
     )
     trend_backfill.add_argument("--start", type=date.fromisoformat, required=True)
     trend_backfill.add_argument("--end", type=date.fromisoformat, required=True)
+    history = commands.add_parser("personal-trend-collect", help="本机显式补采历史日摘要和锻炼资料")
+    history.add_argument("--start", required=True, type=date.fromisoformat)
+    history.add_argument("--end", required=True, type=date.fromisoformat)
+    history.add_argument("--refresh", action="store_true", help="重读所选日期，默认复用成功检查点")
+    build = commands.add_parser("personal-trend-build", help="从私有逐日 CSV 离线生成基线包")
+    build.add_argument("--health", required=True, type=Path)
+    build.add_argument("--exercise", required=True, type=Path)
+    build.add_argument("--output", required=True, type=Path)
+    build.add_argument("--version", type=int, required=True)
+    build.add_argument("--include-extended", action="store_true")
+    commands.add_parser("personal-trend-prepare", help="备份并验证恢复后初始化基线版本存储")
+    upload = commands.add_parser("personal-trend-import", help="核对文件摘要，显式导入并启用基线包")
+    upload.add_argument("file", type=Path)
+    upload.add_argument("--sha256", required=True)
+    upload.add_argument("--preview", action="store_true")
+    activate = commands.add_parser("personal-trend-activate", help="选择已导入的基线版本")
+    activate.add_argument("--version", type=int, required=True)
+    commands.add_parser("personal-trend-status", help="只读列出可用基线及启用版本")
     analysis = commands.add_parser("sleep-analyze", help="按资格与预算生成尚未发布的睡眠报告")
     analysis.add_argument("--date", type=date.fromisoformat, help="睡眠归属日，必须在配置N日内")
     analysis.add_argument(
@@ -128,6 +146,53 @@ def main() -> None:
     commands.add_parser("garmin-audit", help="只读源库，在临时库验证重放、去重及修订保护")
     args = parser.parse_args()
     settings = Settings()
+
+    if args.command.startswith("personal-trend-"):
+        from sleepscape.services.personal_baseline import generate_baseline
+        from sleepscape.services.personal_collection import collect_baseline_inputs
+        from sleepscape.services.personal_trend import (
+            activate_baseline,
+            baseline_status,
+            import_baseline,
+            prepare_personal_trend,
+        )
+
+        try:
+            if args.command == "personal-trend-collect":
+                result = collect_baseline_inputs(
+                    settings, args.start, args.end, refresh=args.refresh
+                )
+            elif args.command == "personal-trend-build":
+                import hashlib
+
+                generate_baseline(
+                    args.health,
+                    args.exercise,
+                    args.output,
+                    version=args.version,
+                    include_extended=args.include_extended,
+                )
+                result = {
+                    "status": "built",
+                    "version": args.version,
+                    "sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
+                }
+            elif args.command == "personal-trend-prepare":
+                result = prepare_personal_trend(settings)
+            elif args.command == "personal-trend-import":
+                result = import_baseline(settings, args.file, args.sha256, preview=args.preview)
+            elif args.command == "personal-trend-activate":
+                result = activate_baseline(settings, args.version)
+            else:
+                result = baseline_status(settings)
+            emit(result)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if not code and isinstance(exc, ValueError) and str(exc).startswith("personal_"):
+                code = str(exc)
+            emit({"status": "failed", "error_code": code or "personal_trend_operation_failed"})
+            raise SystemExit(1) from None
+        return
 
     if args.command == "morning-feeling-prepare":
         from sleepscape.services.morning_feeling import prepare

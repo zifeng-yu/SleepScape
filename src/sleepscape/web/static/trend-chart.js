@@ -51,7 +51,7 @@ const PANELS = [
     },
 ];
 
-function svgEl(tag, attrs = {}) {
+export function svgEl(tag, attrs = {}) {
     const node = document.createElementNS(NS, tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
     return node;
@@ -92,7 +92,7 @@ function trendStat(ma) {
     return { delta, dir, endIndex };
 }
 
-function range(values) {
+export function range(values) {
     const present = values.filter(finite);
     if (!present.length) return { min: 0, max: 1, ticks: [0, 1] };
     const low0 = Math.min(...present);
@@ -112,7 +112,7 @@ function range(values) {
     return { min: low, max: high > low ? high : low + step, ticks };
 }
 
-function pathFor(values, xOf, yOf, color, width, opacity) {
+export function pathFor(values, xOf, yOf, color, width, opacity) {
     const fragments = [];
     let current = [];
     values.forEach((value, index) => {

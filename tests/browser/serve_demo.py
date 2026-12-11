@@ -13,9 +13,11 @@ from sleepscape.app import create_app
 from sleepscape.config import Settings
 from sleepscape.domain.environment import EnvironmentBatch, MeasurementProfile
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
+from sleepscape.domain.personal_trend import make_baseline
 from sleepscape.services.trend import update_trend
 from sleepscape.storage import Repository
 from sleepscape.storage import environment as environment_storage
+from sleepscape.storage import personal_trend as personal_storage
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.environment_index import migrate_index, rebuild_index
 from sleepscape.storage.morning_feeling import migrate as migrate_morning_feeling
@@ -402,6 +404,28 @@ def seed_environment(directory: Path):
     rebuild_index(directory)
 
 
+def seed_personal_reference(directory: Path):
+    health, exercise = {}, {}
+    for index in range(120):
+        day = (date(2026, 5, 4) + timedelta(days=index)).isoformat()
+        health[day] = {
+            "sleep_avg_hr": 51 + index % 5,
+            "resting_hr": 47 + index % 5,
+            "hrv_ms": 65 + index % 8,
+            "stress": 19 + index % 7,
+        }
+        exercise[day] = {
+            "complete": True,
+            "run_count": 0,
+            "run_km": 0,
+            "other_minutes": 0,
+            "steps": 4000 + index,
+        }
+    package = make_baseline(health, exercise, version=1, generated_at="2026-11-01T00:00:00Z")
+    personal_storage.migrate(directory)
+    personal_storage.install(directory, package)
+
+
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="sleepscape-ui-synthetic-") as directory:
         # macOS exposes the temporary root through /var -> /private/var. Use its
@@ -413,6 +437,8 @@ if __name__ == "__main__":
             _env_file=None,
             data_dir=root / "data",
             demo=True,
+            personal_trend_event_date=END - timedelta(days=3),
+            personal_trend_event_label="合成日期标记",
             dashboard_start_date=None,
             garmin_key_file=root / "unused-key",
             garmin_token_cache=root / "unused-token",
@@ -424,5 +450,6 @@ if __name__ == "__main__":
         # Seed only the disposable fixture schema; backup state has its own scenarios.
         migrate_morning_feeling(settings.data_dir)
         trend_storage.migrate(settings.data_dir)
+        seed_personal_reference(settings.data_dir)
         update_trend(settings, [END - timedelta(days=1), END])
         uvicorn.run(create_app(settings), host="127.0.0.1", port=8766, access_log=False)

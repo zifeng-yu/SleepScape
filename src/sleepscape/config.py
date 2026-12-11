@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     environment_ingest_enabled: bool = False
     debug_api_docs: bool = False
     dashboard_start_date: date | None = None
+    personal_trend_event_date: date | None = None
+    personal_trend_event_label: str | None = Field(default=None, max_length=40)
     demo: bool = False
     llm_enabled: bool = False
     llm_automatic_enabled: bool = False
