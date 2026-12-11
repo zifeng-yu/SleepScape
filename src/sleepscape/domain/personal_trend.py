@@ -118,18 +118,22 @@ def _background(d, k):
     return d if k == "stress" else d - DAY
 
 
-def _reference(health, read_exercise, span):
+def _reference(health, read_exercise, span, *, non_running=False):
     start, end = span
     dates = calendar_dates(start, end)
     metrics = {}
     for k in METRICS:
         values = {d: v for d in dates if (v := _health(health, d, k)) is not None}
+        if non_running:
+            values = {
+                d: v for d, v in values.items() if read_exercise(_background(d, k))["run_km"] == 0
+            }
         month_counts = {d.isoformat()[:7]: 0 for d in dates}
         groups = defaultdict(list)
         for d, v in values.items():
             month_counts[d.isoformat()[:7]] += 1
             bg = read_exercise(_background(d, k))
-            if bg["group"] is not None:
+            if not non_running and bg["group"] is not None:
                 groups[bg["group"]].append((d, v, bg["run_km"]))
         group_stats = {}
         for key, rows in groups.items():
@@ -147,7 +151,11 @@ def _reference(health, read_exercise, span):
             recent = [values.get(x) for x in calendar_dates(d - DAY * 13, d)]
             if None not in recent:
                 differences.append(abs(median(recent[7:]) - median(recent[:7])))
-        enough = _baseline_coverage(len(values), month_counts)
+        enough = (
+            len(values) >= MIN_GROUP_BAND_DAYS
+            if non_running
+            else _baseline_coverage(len(values), month_counts)
+        )
         metrics[k] = {
             "n": len(values),
             "months": month_counts,
@@ -186,6 +194,7 @@ def make_baseline(health, exercise, *, version, generated_at, include_extended=F
         "version": version,
         "generated_at": generated_at,
         "summer": _reference(health, read_exercise, SUMMER),
+        "non_running": _reference(health, read_exercise, SUMMER, non_running=True),
         "extended": _reference(health, read_exercise, EXTENDED) if include_extended else None,
         "prior_year": prior_year,
     }
@@ -215,7 +224,7 @@ def _check_band(obj, k, center, band):
         _check(obj["p10"] <= obj["median"] <= obj["p90"])
 
 
-def _check_reference(ref, span):
+def _check_reference(ref, span, *, non_running=False):
     _keys(ref, ("start", "end", "metrics"))
     start, end = span
     _check((ref["start"], ref["end"]) == (start.isoformat(), end.isoformat()))
@@ -232,7 +241,11 @@ def _check_reference(ref, span):
             _count(v, month_max[m])
         _count(agg["n"], len(dates))
         _check(sum(agg["months"].values()) == agg["n"])
-        enough = _baseline_coverage(agg["n"], agg["months"])
+        enough = (
+            agg["n"] >= MIN_GROUP_BAND_DAYS
+            if non_running
+            else _baseline_coverage(agg["n"], agg["months"])
+        )
         _check_band(agg, k, enough, enough)
         _count(agg["week_windows"], max(0, agg["n"] - 13))
         noise = agg["week_noise"]
@@ -268,6 +281,7 @@ def validate_baseline(package):
             "timezone",
             "version",
             "generated_at",
+            *(("non_running",) if "non_running" in package else ()),
             "summer",
             "extended",
             "prior_year",
@@ -283,6 +297,8 @@ def validate_baseline(package):
     except (ValueError, TypeError):
         raise ValueError("invalid_personal_baseline") from None
     _check(stamp.tzinfo is not None)
+    if "non_running" in package:
+        _check_reference(package["non_running"], SUMMER, non_running=True)
     _check_reference(package["summer"], SUMMER)
     if package["extended"] is not None:
         _check_reference(package["extended"], EXTENDED)
@@ -327,7 +343,7 @@ def _week_state(prior, recent, reference, delta):
     return "toward" if abs(now) < abs(prev) else "away"
 
 
-def _point_reader(health, exercise_for, cohorts, today):
+def _point_reader(health, exercise_for, cohorts, today, baseline):
     @cache
     def read(d, k):
         day = d.isoformat()
@@ -346,7 +362,7 @@ def _point_reader(health, exercise_for, cohorts, today):
             group = agg.get("groups", {}).get(bg["group"], _empty_group())
             matches[name] = {**group, "position": _position(value, group)}
             if name == "summer" and eligible:
-                position = _position(value, agg)
+                position = _position(value, baseline["metrics"][k]) if baseline else None
                 if bg["group"] is None:
                     state = "incomplete_exercise"
                 elif group["median"] is None:
@@ -404,9 +420,9 @@ def _window(point, k, start, end, cohorts, minimum):
 
 def _summary(metrics):
     if not any(m["recent"]["n"] for m in metrics.values()):
-        return ["最近一周缺少有效观测。", "运动对照等待可比观测。"]
+        return ["最近一周缺少有效观测。"]
     if not any(m["reference"]["median"] is not None for m in metrics.values()):
-        return ["夏季参照尚不可用，可查看每日实测值。", "夏季运动对照等待可用参照。"]
+        return ["夏季未跑步日参照尚不可用，可查看每日实测值。"]
     priority = ("resting_hr", "sleep_avg_hr")
     chosen = max(
         priority,
@@ -439,22 +455,7 @@ def _summary(metrics):
     }.get(state)
     if change:
         first += f"{label}较前一周{change}。"
-    comp = rec["matches"]["summer"]
-    if comp["median_delta"] is None:
-        reason = "运动背景尚未采全" if rec["exercise_covered_n"] < 3 else "夏季同组样本不足"
-        second = f"{label}近一周与夏季相似跑量背景可比 {comp['n']}/{rec['n']} 日，{reason}。"
-    else:
-        second = (
-            f"{label}在相似跑量背景下相差 {comp['median_delta']:+.1f} 次/分"
-            f"（近期 {comp['n']}/{rec['n']} 个有效日）。"
-        )
-    extended = rec["matches"].get("extended")
-    if comp["median_delta"] is None and extended and extended["median_delta"] is not None:
-        second += (
-            f"单看扩展历史期，差值为 {extended['median_delta']:+.1f} 次/分"
-            f"（{extended['n']}/{rec['n']} 日）。"
-        )
-    return [first, second]
+    return [first]
 
 
 def calculate_trend(health, exercise, package, *, start, end, today, event_date=None):
@@ -465,7 +466,8 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
     cohorts = {"summer": package["summer"] if package else None}
     if package and package["extended"]:
         cohorts["extended"] = package["extended"]
-    point = _point_reader(health, exercise_for, cohorts, today)
+    baseline = package.get("non_running") if package else None
+    point = _point_reader(health, exercise_for, cohorts, today, baseline)
     event_date = event_date if event_date is not None and event_date <= end else None
     days = [
         {
@@ -478,7 +480,7 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
     metrics = {}
     for k in METRICS:
         cutoff = min(end, today - DAY) if k == "stress" else end
-        ref = cohorts["summer"]
+        ref = baseline
         available = ref and cutoff.isoformat() > ref["end"]
         agg = ref["metrics"][k] if available else {}
         reference = {f: agg.get(f) for f in ("median", "p10", "p90", "week_noise")}

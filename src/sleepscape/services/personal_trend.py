@@ -77,8 +77,8 @@ def import_baseline(settings, path: Path, expected_sha256: str, *, preview=False
                 "end": ref["end"],
                 "valid_days": {k: m["n"] for k, m in ref["metrics"].items()},
             }
-            for name in ("summer", "extended")
-            if (ref := package[name]) is not None
+            for name in ("non_running", "summer", "extended")
+            if (ref := package.get(name)) is not None
         },
     }
 
@@ -210,6 +210,8 @@ def personal_trend_view(settings, end=None, days=30):
     with DashboardReader(settings.data_dir) as reader:
         try:
             state, package = store.read_active(reader.connection)
+            if package and "non_running" not in package:
+                state = "missing_non_running"
             if package and package["timezone"] != settings.timezone:
                 state, package = "incompatible", None
         except PersonalTrendError:

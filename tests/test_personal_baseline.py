@@ -189,7 +189,7 @@ def test_complete_week_direction_relative_to_summer(prior, recent, state):
         h[d.isoformat()] = dict.fromkeys(METRICS, prior if idx < 7 else recent)
     result = calculate_trend(h, e, p, start=end - DAY * 13, end=end, today=end)
     assert result["metrics"]["resting_hr"]["week_state"] == state
-    assert "运动背景尚未采全" in result["summary"][1]
+    assert all("运动背景" not in line for line in result["summary"])
 
 
 def test_bad_csv_never_quotes_private_text(tmp_path):
@@ -200,3 +200,26 @@ def test_bad_csv_never_quotes_private_text(tmp_path):
         p.write_text("date,hrv_ms\n" + item + "\n")
         with pytest.raises(ValueError, match="^invalid_baseline_csv_(date|number)$"):
             _rows(p, ["hrv_ms"])
+
+
+def test_non_running_reference_uses_metric_background_and_excludes_unknown():
+    h, e = fixtures()
+    e["2026-07-16"].update(run_count=1, run_km=8)
+    del e["2026-07-17"]
+    for i in range(1, 93):
+        d = (SUMMER[0] + (i - 1) * DAY).isoformat()
+        h[d] = dict.fromkeys(METRICS, i)
+    package = baseline(h, e)
+    for k in METRICS:
+        excluded = (46, 47) if k == "stress" else (47, 48)
+        expected = [i for i in range(1, 93) if i not in excluded]
+        ref = package["non_running"]["metrics"][k]
+        assert ref["n"] == len(expected)
+        assert ref["median"] == (expected[44] + expected[45]) / 2
+        assert ref["p10"] == pytest.approx(expected[8] * 0.1 + expected[9] * 0.9)
+    del package["non_running"]
+    package["digest"] = _digest(package)
+    validate_baseline(package)
+    day = date(2026, 12, 11)
+    view = calculate_trend(h, e, package, start=day, end=day, today=day)
+    assert view["metrics"]["stress"]["reference"]["median"] is None

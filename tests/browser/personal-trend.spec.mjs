@@ -11,7 +11,7 @@ test("personal comparison uses the real synthetic projection and shares date sel
     await page.goto(url);
     await expect(page.locator("#demo-label")).toHaveText("演示数据");
     await expect(page.getByRole("heading", {name:"个人趋势对照"})).toBeVisible();
-    await expect(page.locator(".personal-plot svg")).toHaveCount(5);
+    await expect(page.locator(".personal-plot svg")).toHaveCount(4);
     const cardiac = page.locator(".personal-card").first();
     await expect(cardiac.locator(".personal-band").first()).toBeVisible();
     await expect(cardiac.locator(".personal-marker")).toBeVisible();
@@ -28,11 +28,8 @@ test("personal comparison uses the real synthetic projection and shares date sel
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByLabel("查看日值")).toHaveValue("2026-11-08");
     await expect(cardiac.locator(".personal-readout")).toContainText("2026-11-08");
-    const raw = await cardiac.locator(".personal-point,.personal-outside").count();
-    await page.getByLabel("比较方式").selectOption("summer");
-    await expect(cardiac.locator(".personal-band")).toHaveCount(0);
-    expect(await cardiac.locator(".personal-point,.personal-outside").count()).toBe(raw);
-    await expect(cardiac.locator(".personal-readout")).toContainText("历史同组");
+    await expect(page.getByLabel("比较方式")).toHaveCount(0);
+    await expect(page.locator(".personal-summary")).toContainText("夏季未跑步日");
     await cardiac.getByText("逐日数据与窗口对照").click();
     await expect(cardiac.getByRole("table", {name:"睡眠平均心率逐日数据"})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);

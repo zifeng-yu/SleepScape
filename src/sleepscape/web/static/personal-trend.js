@@ -23,6 +23,7 @@ const sourceLabel = {
 const packLabel = {
     not_initialized: "本机历史基线尚未导入。已采入的每日值仍可查看。",
     not_imported: "尚无启用的个人统计包。导入基线后可查看参照范围。",
+    missing_non_running: "当前统计包缺少未跑步日基准。请导入按新口径生成的统计包。",
     incompatible: "当前统计包无法用于比较。请核对统计包版本。",
 };
 
@@ -54,11 +55,6 @@ function legend(entries) {
     const root = el("div", "personal-legend");
     for (const [type, name] of entries) root.append(el("span", `key-${type}`, name));
     return root;
-}
-
-function refFor(data, key, mode, point, day) {
-    const ref = data.metrics[key].reference;
-    return mode === "all" ? (day > ref.end ? ref : null) : point?.matches?.[mode];
 }
 
 // The same date can be inspected by touch, click, arrow keys, or the date control.
@@ -134,7 +130,7 @@ function plot(host, days, series, refs, positions, marker, select, signal) {
     return cursor;
 }
 
-function metricPanel(data, key, title, unit, mode, select, signal) {
+function metricPanel(data, key, title, unit, select, signal) {
     const days = data.days;
     const info = data.metrics[key];
     const recent = info.recent;
@@ -144,8 +140,8 @@ function metricPanel(data, key, title, unit, mode, select, signal) {
     const graph = el("div", "personal-plot");
     graph.setAttribute("aria-label", title);
     const points = days.map((d) => d.metrics[key]);
-    const refs = points.map((p, i) => refFor(data, key, mode, p, days[i].date));
-    const pos = points.map((p, i) => mode === "all" ? p.position : refs[i]?.position);
+    const refs = days.map(d => d.date > info.reference.end ? info.reference : null);
+    const pos = points.map(p => p.position);
     const serials = [
         {values: points.map((p) => p.value), width:1.6, color:"#708a9c"},
         {values: points.map((p) => p.rolling), width:3, color:"#11796d"},
@@ -158,25 +154,15 @@ function metricPanel(data, key, title, unit, mode, select, signal) {
     const labels = [
         ["近 7 日中位数", `${fmt(recent?.median)} ${unit} · ${shortWindow(recent)}`],
         ["与前 7 日相比", `${signed(info.week_delta)} ${unit} · ${weekLabel[info.week_state] || "覆盖不足"}（历史周波动 ${fmt(info.reference?.week_noise)} ${unit}）`],
-        ["近 7 日高于 / 低于总体范围", Number.isFinite(info.reference?.p10) ? `${fmt(recent?.high)} / ${fmt(recent?.low)} 天` : "总体参照不足"],
+        ["近 7 日高于 / 低于未跑步日范围", Number.isFinite(info.reference?.p10) ? `${fmt(recent?.high)} / ${fmt(recent?.low)} 天` : "未跑步日参照不足"],
     ];
-    if (mode !== "all") {
-        const period = data.reference_periods?.[mode];
-        if (period) labels.push(["所选比较期", `${period.start} 至 ${period.end}`]);
-        const m = recent?.matches?.[mode];
-        labels.push(["可比日 · 分组差值 / 总体差值", `${fmt(m?.n)}/${fmt(recent?.n)} 天 · ${signed(m?.median_delta)} / ${signed(m?.overall_delta)} ${unit}`]);
-    }
     section.append(factList(labels,"personal-facts"));
     const details = add(el("details","source-details"),el("summary","","逐日数据与窗口对照"));
     const ref = info.reference;
-    if (ref?.start && ref?.end) details.append(el("p","",`总体参照 ${ref.start} 至 ${ref.end} · ${ref.n} 个有效日 · 中位数 ${fmt(ref.median)} · ${band(ref)} ${unit}`));
+    if (ref?.start && ref?.end) details.append(el("p","",`未跑步日参照 ${ref.start} 至 ${ref.end} · ${ref.n} 个有效日 · 中位数 ${fmt(ref.median)} · ${band(ref)} ${unit}`));
     const windows = [["近 7 日",recent],["前 7 日",info.previous],["标记前一周",info.event_before],["标记后最初四日",info.event_after]];
-    details.append(table(["窗口","日期与覆盖","中位数","匹配日","分组差值","同批总体差值"],windows.filter(([,w])=>w).map(([l,w])=>{
-        const match = w.matches?.[mode === "all" ? "summer" : mode];
-        return [l,shortWindow(w),fmt(w.median),fmt(match?.n),signed(match?.median_delta),signed(match?.overall_delta)];
-    }),title+"窗口对照"));
-    const prior = data.prior_year?.[key];
-    if (prior?.n) details.append(el("p","",`历史月份参考 ${prior.start} 至 ${prior.end} · ${prior.n} 天 · 中位数 ${fmt(prior.median)} ${unit}`));
+    details.append(table(["窗口","日期与覆盖","中位数"],windows.filter(([,w])=>w).map(([l,w])=>
+        [l,shortWindow(w),fmt(w.median)]),title+"窗口对照"));
     details.append(table(["日期","观测","7 日中位","参照中位","P10–P90","来源"],points.map((p,i)=>
         [days[i].date,fmt(p.value),fmt(p.rolling),fmt(refs[i]?.median),band(refs[i]),sourceLabel[p.source?.split(".")[0]] || p.source || "—"]),title+"逐日数据"));
     section.append(details);
@@ -190,34 +176,7 @@ function metricPanel(data, key, title, unit, mode, select, signal) {
         if (!Number.isFinite(point.value)) parts.push("当日暂无有效观测");
         if (point.source) parts.push(sourceLabel[point.source.split(".")[0]] || point.source);
         if (point.stale) parts.push("最近更新失败，保留已知读数");
-        if (mode !== "all") {
-            parts.push(`历史同组 ${fmt(r?.n)} 天 / ${fmt(r?.weeks)} 周`);
-            if (!Number.isFinite(r?.median)) parts.push(point.match_state === "incomplete_exercise" ? "运动覆盖不足" : "可比历史不足");
-            if (Number.isFinite(r?.run_km_median)) parts.push(`组内背景日跑量中位 ${fmt(r.run_km_median)} 公里`);
-        }
-        parts.push(`运动背景日 ${point.background_date || "—"} · 跑步 ${fmt(point.background_run_km)} 公里 · 其他运动 ${fmt(point.background_other_minutes)} 分钟`);
-        if (point.background_missing_dates?.length) parts.push(`运动缺测 ${point.background_missing_dates.length} 日（${point.background_missing_dates[0]} 至 ${point.background_missing_dates.at(-1)} 之间）`);
         detail.textContent = parts.join(" · ");
-    }
-    return {section,inspect};
-}
-
-function exercisePanel(data, select, signal) {
-    const section = el("section","card personal-card");
-    const graph = el("div","personal-plot");
-    graph.setAttribute("aria-label", "已记录跑量");
-    add(section, el("h2","","运动背景"), legend([["line","每日跑量（公里）"],["roll","近 28 日平均周跑量（公里/周）"]]),graph);
-    const series = [
-        {values:data.days.map((d)=>d.exercise?.run_km),color:"#708a9c",width:1.6},
-        {values:data.days.map((d)=>d.exercise?.weekly_km),color:"#11796d",width:3},
-    ];
-    const cursor = plot(graph,data.days,series,[],[],data.event,select,signal);
-    const readout = el("p","personal-readout");
-    section.append(readout);
-    function inspect(i) {
-        cursor(i);
-        const d = data.days[i], e = d.exercise || {};
-        readout.textContent = `${d.date} · 跑步 ${fmt(e.run_km)} 公里 · 近 7 日 ${fmt(e.week_km)} 公里 · 近 28 日平均每周 ${fmt(e.weekly_km)} 公里 · 其他运动 ${fmt(e.other_minutes)} 分钟 · 步数 ${fmt(e.steps)}${e.complete ? "" : " · 当日运动覆盖不足"}`;
     }
     return {section,inspect};
 }
@@ -237,38 +196,25 @@ export function personalTrendView(data, days, change, signal) {
     add(summary,el("h2","","近期观察"),el("p","personal-caption",`${data.window.start} 至 ${data.window.end} · ${data.window.days} 个自然日`));
     for (const line of data.summary || []) summary.append(el("p","",line));
     if (data.event) summary.append(el("p","personal-caption",`时间标记 · ${data.event.date} · ${data.event.label}`));
+    summary.prepend(el("p","personal-caption","基准为夏季未跑步日。心率和 HRV 按前一天是否跑步筛选，全天压力按当天筛选。"));
     add(shell,controls,summary);
     if (packLabel[data.baseline_state]) shell.append(el("p","notice",packLabel[data.baseline_state]));
     if (!data.days.length) { shell.append(el("p","empty-state","此范围暂无可见观测。")); return shell; }
-    const mode = el("select");
-    mode.setAttribute("aria-label", "比较方式");
-    mode.add(new Option("全部参照日","all")); mode.add(new Option("相似跑量背景 · 夏季","summer"));
-    if (Object.values(data.metrics).some((m)=>m.recent?.matches?.extended)) mode.add(new Option("相似跑量背景 · 扩展历史期","extended"));
-    controls.append(add(el("label","","比较方式 "),mode));
     const picker = el("select");
     picker.setAttribute("aria-label", "查看日值");
     data.days.forEach((d)=>picker.add(new Option(d.date,d.date)));
     controls.append(add(el("label","","查看日值 "),picker));
     const charts = el("div","personal-charts");
     shell.append(charts);
-    let panels, selected = data.days.length-1, drawing;
-    const abortDrawing = () => drawing?.abort();
-    signal.addEventListener("abort",abortDrawing,{once:true});
+    let selected = data.days.length-1;
     function inspect(i) {
         selected=i;
         picker.selectedIndex=i;
         for (const p of panels) p.inspect(i);
     }
-    function draw() {
-        abortDrawing();
-        drawing = new AbortController();
-        panels = METRICS.map(([key,title,unit])=>metricPanel(data,key,title,unit,mode.value,inspect,drawing.signal));
-        panels.push(exercisePanel(data,inspect,drawing.signal));
-        charts.replaceChildren(...panels.map((p)=>p.section));
-        inspect(selected);
-    }
+    const panels = METRICS.map(([key,title,unit])=>metricPanel(data,key,title,unit,inspect,signal));
+    charts.append(...panels.map(p=>p.section));
     picker.addEventListener("change",()=>inspect(picker.selectedIndex));
-    mode.addEventListener("change",draw);
-    draw();
+    inspect(selected);
     return shell;
 }

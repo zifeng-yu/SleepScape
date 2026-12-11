@@ -165,19 +165,19 @@ uv run --locked sleepscape personal-trend-collect --start 2025-08-04 --end 2026-
 uv run --locked sleepscape personal-trend-build \
   --health data/reports/personal-trend/2025-08-04_2026-08-31/daily.csv \
   --exercise data/reports/personal-trend/2025-08-04_2026-08-31/exercise-days.csv \
-  --version 1 --include-extended --output data/reports/personal-trend/baseline-1.json
+  --version 2 --output data/reports/personal-trend/baseline-2.json
 ```
 
 采集仅取已结束日，断线后重跑同一窗口可复用已完成周；重读已修订来源时加 `--refresh`。新输入使用新版本号和新文件名。生成命令返回整份文件的 SHA-256，由管理者在本机取得并单独用于云端比对。仅通过现有私有 SSH 路径传输该 JSON，服务器暂存目录使用 700、文件使用 600，并确保服务账号可以读。无需发送逐日 CSV。以下示例在生产目录以服务账号执行，先给 `BASELINE_SHA256` 赋本机生成命令返回的文件摘要：
 
 ```sh
-.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-1.json --sha256 "$BASELINE_SHA256" --preview
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-2.json --sha256 "$BASELINE_SHA256" --preview
 .venv/bin/sleepscape personal-trend-prepare
-.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-1.json --sha256 "$BASELINE_SHA256"
+.venv/bin/sleepscape personal-trend-import data/reports/personal-trend/baseline-2.json --sha256 "$BASELINE_SHA256"
 .venv/bin/sleepscape personal-trend-status
 ```
 
-重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，先看参照版本，再选择近 30 或 90 日。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
+更新未跑步日基准时可复用已有的私有逐日 CSV，并选择尚未使用的包版本和输出文件名。重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，先看参照版本，再选择近 30 或 90 日。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
 
 ## 模型配置与连接核验
 
