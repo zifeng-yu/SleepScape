@@ -18,6 +18,7 @@ from sleepscape.domain.normalize import normalize
 from sleepscape.domain.personal_exercise import exercise_day, valid_daily_summary
 from sleepscape.services.collection import collection_lock, fetch_activity_pages
 from sleepscape.storage.daily_runtime import cooldown, defer_until
+from sleepscape.storage.ledger import private_directory
 from sleepscape.storage.reports import read_private_json, write_private_json
 from sleepscape.storage.usage import require_capacity
 
@@ -109,7 +110,8 @@ def collect_baseline_inputs(settings, start: date, end: date, *, refresh=False):
     target = root / f"{start}_{end}"
     with collection_lock(settings.data_dir):
         require_capacity(settings.data_dir, "write")
-        target.mkdir(parents=True, mode=0o700, exist_ok=True)
+        for directory in (root.parent, root, target, root / "weeks"):
+            private_directory(directory, create=True)
         weeks = []
         first = start
         with GarminGateway(settings) as gateway:

@@ -64,6 +64,7 @@ def test_workstation_collection_reuses_success_and_never_writes_shared_facts(tmp
     assert service.collect_baseline_inputs(settings, DAY, DAY)["days"] == 1
     assert not (tmp_path / "sleepscape.sqlite3").exists()
     target = tmp_path / "reports" / "personal-trend" / f"{DAY}_{DAY}"
+    assert target.parent.stat().st_mode & 0o777 == 0o700
     with (target / "daily.csv").open() as f:
         assert next(csv.DictReader(f))["stress"] == "0"
     with (target / "exercise-days.csv").open() as f:
