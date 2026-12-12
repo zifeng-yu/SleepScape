@@ -2,7 +2,7 @@
 import { el, add } from "./dom.js";
 import { trendPanels } from "./trend-chart.js";
 
-export function trendView(data) {
+export function trendView(data, signal) {
     const shell = el("div", "trend-view");
     const windowLabel = el(
         "p",
@@ -24,6 +24,10 @@ export function trendView(data) {
         shell.append(el("p", "empty-state", "当前窗口没有可用记录。"));
         return shell;
     }
-    shell.append(trendPanels(data.days));
+    shell.append(
+        el("p", "trend-note", "细线为每日值，粗线为 7 日均值。箭头比较近 7 日与前 7 日的均值，两周各需至少 4 天且截止日有值。个人趋势对照使用中位数。"),
+        el("p", "trend-note", "非运动清醒、压力、电量充电和运动负荷只用已结束日计算均值。点选图表或用左右键可同时查看四图。"),
+        trendPanels(data.days, data.today, signal),
+    );
     return shell;
 }

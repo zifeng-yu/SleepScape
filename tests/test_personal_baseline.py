@@ -82,11 +82,14 @@ def test_personal_range_roll_and_matched_same_dates():
     result = calculate_trend(h, e, p, start=first, end=today, today=today)
     last, before = result["days"][-1], result["days"][-2]
     assert last["metrics"]["stress"]["value"] is None
+    assert last["metrics"]["stress"]["rolling_n"] == 6
+    assert last["metrics"]["resting_hr"]["rolling_n"] == 7
     assert last["metrics"]["resting_hr"]["match_state"] == "available"
     assert before["metrics"]["resting_hr"]["match_state"] == "incomplete_exercise"
     assert before["metrics"]["stress"]["match_state"] == "available"
     m = result["metrics"]["resting_hr"]
     assert m["week_state"] == "within"
+    assert m["week_reason"] is None
     assert m["recent"]["high"] == 7
     assert m["recent"]["matches"]["summer"] == dict(n=1, median_delta=None, overall_delta=None)
     assert result["metrics"]["stress"]["recent"]["end"] == "2026-12-15"
@@ -130,9 +133,11 @@ def test_gap_breaks_line_and_low_running_support():
     r = calculate_trend(h, e, p, start=d - DAY, end=d, today=d)
     prev, last = [row["metrics"]["hrv_ms"] for row in r["days"]]
     assert prev["rolling"] is None and last["rolling"] == 65
+    assert last["rolling_n"] == 6
     assert last["group"] == "2-3-0"
     assert last["match_state"] == "insufficient_history"
     assert r["metrics"]["hrv_ms"]["week_state"] == "insufficient"
+    assert r["metrics"]["hrv_ms"]["week_reason"] == "recent_coverage"
 
 
 def test_future_reference_and_no_package():
@@ -141,6 +146,7 @@ def test_future_reference_and_no_package():
     for p in (None, baseline(h, e)):
         r = calculate_trend(h, e, p, start=day, end=day, today=day, event_date=day + DAY)
         assert r["event"] is None
+        assert r["event_days"] == []
         assert r["metrics"]["sleep_avg_hr"]["reference"]["median"] is None
         assert r["days"][-1]["metrics"]["sleep_avg_hr"]["position"] is None
     p = copy.deepcopy(baseline(h, e))
@@ -226,6 +232,129 @@ def test_non_running_reference_uses_metric_background_and_excludes_unknown():
     assert view["metrics"]["stress"]["reference"]["median"] is None
 
 
+def test_recent_non_running_filters_only_valid_observations_and_uses_metric_background():
+    health, exercise = fixtures()
+    package = baseline(health, exercise)
+    end = date(2027, 4, 14)
+    first = end - 6 * DAY
+    for i, value in enumerate((40, 45, 50, 55, 60, None, 70)):
+        day = first + i * DAY
+        health[day.isoformat()] = dict.fromkeys(METRICS, value)
+        exercise[day.isoformat()] = dict(exercise[SUMMER[0].isoformat()])
+    exercise[(first - DAY).isoformat()] = dict(exercise[first.isoformat()])
+    exercise[first.isoformat()].update(run_count=1, run_km=3)
+    exercise[(first + 3 * DAY).isoformat()].update(complete=False)
+    result = calculate_trend(health, exercise, package, start=first, end=end, today=end + DAY)
+    for k in METRICS:
+        recent = result["metrics"][k]["recent"]
+        assert (recent["n"], recent["expected"]) == (6, 7)
+        assert recent["non_running"] == {
+            "n": 4,
+            "median": 55 if k == "stress" else 52.5,
+            "high": 2,
+            "low": 1,
+            "excluded_running": 1,
+            "unknown_background": 1,
+        }
+    # An activity with zero distance cannot be classified as a day without running.
+    exercise[(first + 5 * DAY).isoformat()].update(run_count=1, run_km=0)
+    result = calculate_trend(health, exercise, package, start=first, end=end, today=end + DAY)
+    subset = result["metrics"]["resting_hr"]["recent"]["non_running"]
+    assert (subset["n"], subset["median"], subset["unknown_background"]) == (3, None, 2)
+
+
+def test_full_recent_coverage_is_independent_of_historical_week_samples():
+    health, exercise = fixtures()
+    for day in calendar(*SUMMER)[::7]:
+        exercise[day.isoformat()].update(run_count=1, run_km=1)
+    package = baseline(health, exercise)
+    end = date(2027, 4, 14)
+    first = end - 13 * DAY
+    for i, d in enumerate(calendar(first, end)):
+        health[d.isoformat()] = dict.fromkeys(METRICS, 55 if i < 7 else 53)
+    result = calculate_trend(health, exercise, package, start=first, end=end, today=end)
+    m = result["metrics"]["resting_hr"]
+    assert m["reference"]["week_windows"] == 0
+    assert m["week_delta"] == -2
+    assert (m["week_state"], m["week_reason"]) == ("insufficient", "history_coverage")
+    assert "7/7" in result["summary"][0] and "缺测 0 天" in result["summary"][0]
+    del health[end.isoformat()]
+    result = calculate_trend(health, exercise, package, start=first, end=end, today=end)
+    assert result["metrics"]["resting_hr"]["week_reason"] == "recent_coverage"
+    assert "6/6" in result["summary"][0] and "缺测 1 天" in result["summary"][0]
+
+
+def test_event_points_outside_recent_view_respect_display_boundary_and_short_window():
+    health, exercise = fixtures()
+    package = baseline(health, exercise)
+    event = date(2027, 3, 10)
+    end = event + 60 * DAY
+    cutoff = event - 4 * DAY
+    for day in calendar(event - 8 * DAY, event + 4 * DAY):
+        health[day.isoformat()] = dict.fromkeys(METRICS, 50 if day < event else 70)
+        exercise[day.isoformat()] = dict(exercise[SUMMER[0].isoformat()])
+    exercise[event.isoformat()].update(run_count=1, run_km=3)
+    result = calculate_trend(
+        health,
+        exercise,
+        package,
+        start=end - 29 * DAY,
+        end=end,
+        today=end,
+        event_date=event,
+        display_start=cutoff,
+    )
+    assert len(result["days"]) == 30
+    assert [row["date"] for row in result["event_days"]] == [
+        d.isoformat() for d in calendar(cutoff, event + 4 * DAY)
+    ]
+    first = result["event_days"][0]["metrics"]["sleep_avg_hr"]
+    assert first["rolling"] is None and first["rolling_n"] == 1
+    assert first["background_run_km"] is None
+    m = result["metrics"]["sleep_avg_hr"]
+    assert m["event_before"]["n"] == 4
+    assert m["event_before"]["outside_display"] == 3
+    assert m["event_after"]["outside_display"] == 0
+    assert m["event_before"]["non_running"]["median"] == 50
+    assert m["event_after"]["non_running"]["n"] == 3
+    assert m["event_after"]["non_running"]["median"] == 70
+    assert result["metrics"]["stress"]["event_after"]["non_running"]["n"] == 4
+    hidden = calculate_trend(
+        health,
+        exercise,
+        package,
+        start=end,
+        end=end,
+        today=end,
+        event_date=event,
+        display_start=event + DAY,
+    )
+    assert hidden["event_days"] == [] and hidden["metrics"]["stress"]["event_before"] is None
+    partial = calculate_trend(
+        health,
+        exercise,
+        package,
+        start=event - 7 * DAY,
+        end=event + 3 * DAY,
+        today=end,
+        event_date=event,
+    )
+    assert partial["event_days"] == partial["days"]
+    after = partial["metrics"]["sleep_avg_hr"]["event_after"]
+    assert after["expected"] == 3 and after["non_running"]["median"] is None
+    clipped = calculate_trend(
+        health,
+        exercise,
+        package,
+        start=cutoff,
+        end=event + 4 * DAY,
+        today=end,
+        display_start=cutoff,
+    )
+    assert clipped["metrics"]["sleep_avg_hr"]["previous"]["outside_display"] == 5
+    assert clipped["metrics"]["sleep_avg_hr"]["recent"]["outside_display"] == 0
+
+
 def test_whole_history_has_metric_specific_dates_and_fixed_cutoff():
     health, exercise = fixtures()
     for day in ("2023-04-30", "2026-09-30", "2026-10-01"):
@@ -243,6 +372,12 @@ def test_whole_history_has_metric_specific_dates_and_fixed_cutoff():
     view = calculate_trend(health, exercise, pkg, start=day, end=day, today=day)
     assert view["metrics"]["hrv_ms"]["reference"]["median"] is None
     assert view["days"][0]["metrics"]["hrv_ms"]["position"] is None
+    late = date(2027, 1, 1)
+    marked = calculate_trend(
+        health, exercise, pkg, start=late, end=late, today=late, event_date=date(2026, 9, 30)
+    )
+    assert marked["event_days"][7]["metrics"]["stress"]["position"] is None
+    assert marked["event_days"][8]["metrics"]["stress"]["position"] == "low"
 
 
 def test_csv_batches_combine_without_overwriting(tmp_path):

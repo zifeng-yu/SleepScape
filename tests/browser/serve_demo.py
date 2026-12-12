@@ -20,6 +20,7 @@ from sleepscape.storage import environment as environment_storage
 from sleepscape.storage import personal_trend as personal_storage
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.environment_index import migrate_index, rebuild_index
+from sleepscape.storage.ledger import private_directory, write_ledger
 from sleepscape.storage.morning_feeling import migrate as migrate_morning_feeling
 
 END = date(2026, 11, 9)
@@ -451,5 +452,25 @@ if __name__ == "__main__":
         migrate_morning_feeling(settings.data_dir)
         trend_storage.migrate(settings.data_dir)
         seed_personal_reference(settings.data_dir)
+        medical = settings.data_dir / "medical"
+        private_directory(medical, create=True)
+        write_ledger(
+            medical / "thyroid.json",
+            {
+                "samples": [
+                    {
+                        "date": (END - timedelta(days=offset)).isoformat(),
+                        "ft3": value,
+                        "ft4": value * 3,
+                        "ft3_unit": "pmol/L",
+                        "ft4_unit": "pmol/L",
+                        "ft3_range": [3, 6],
+                        "ft4_range": [10, 20],
+                    }
+                    for offset, value in [(9, 8), (2, 7), (0, 5)]
+                ]
+            },
+            4096,
+        )
         update_trend(settings, [END - timedelta(days=1), END])
         uvicorn.run(create_app(settings), host="127.0.0.1", port=8766, access_log=False)

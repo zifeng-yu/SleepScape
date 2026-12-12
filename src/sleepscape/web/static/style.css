@@ -2171,32 +2171,49 @@ main {
 .trend-view { display: flex; flex-direction: column; gap: 14px; }
 .trend-window, .trend-disclaimer { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.6; }
 .trend-panels { display: flex; flex-direction: column; gap: 20px; }
+.trend-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.trend-picker select { min-height: 40px; max-width: 100%; padding: 4px 8px; }
 .trend-card { position: relative; padding: clamp(12px, 2vw, 24px); margin-bottom: 0; }
 .trend-card svg { display: block; width: 100%; stroke: none; }
+.trend-plot-area { cursor: crosshair; touch-action: pan-y; }
 .trend-title { margin: 0 0 6px; font-size: 20px; line-height: 1.4; }
 .trend-note { margin: 0; font-size: 15px; line-height: 1.6; color: var(--muted); }
 .trend-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 4px; font-size: 16px; }
 .trend-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .trend-legend span::before { content: ""; width: 18px; height: 3px; background: var(--series-color); }
+.trend-key { display: grid; gap: 3px; }
+.trend-key small { font-size: 13px; color: var(--muted); }
 .trend-end-arrow { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .trend-axis { font-size: 14px; font-weight: 400; fill: #475569; }
 .trend-grid { stroke: #edf0f2; stroke-width: 1; }
 .trend-axis-line { stroke: #d7dce3; stroke-width: 1; }
 .trend-cross { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 .trend-tooltip {
-    position: absolute; z-index: 2; pointer-events: none; min-width: 220px;
-    background: #fff; border: 1px solid #d8dee6; border-radius: 10px;
-    padding: 9px 11px; font-size: 15px; line-height: 1.55;
-    box-shadow: 0 8px 22px rgba(31, 41, 51, .15);
-    transform: translate(-50%, -100%); white-space: nowrap;
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 18px;
+    padding: 10px 12px; background: #f2f7f6; border-radius: 6px;
+    font-size: 15px; line-height: 1.55; font-variant-numeric: tabular-nums;
 }
-.trend-tooltip b { display: block; margin-bottom: 4px; }
-.trend-tooltip-row { display: flex; justify-content: space-between; gap: 18px; }
-.trend-tooltip-context { color: var(--muted); margin-top: 3px; padding-top: 4px; border-top: 1px dashed #e5e9f0; }
+.trend-tooltip-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
+.trend-tooltip-context { color: var(--muted); }
 .trend-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 @media (max-width: 720px) {
-    .trend-tooltip { min-width: 0; font-size: 14px; }
+    .trend-tooltip { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 14px; }
+    .trend-key { display: flex; flex: 1 0 100%; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 }
+
+.thyroid-panel { min-width: 0; margin: 0; padding: clamp(12px, 2vw, 24px); }
+.thyroid-picker { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.thyroid-picker select { border: 1px solid #becdd2; border-radius: 7px; padding: 6px 8px; background: white; color: inherit; }
+.thyroid-results, .thyroid-context { display: flex; gap: 6px 22px; flex-wrap: wrap; }
+.thyroid-results { margin: 12px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.thyroid-results strong { margin-right: 8px; }
+.thyroid-context { width: 100%; color: #254c4b; background: #f2f7f6; padding: 8px 10px; border-radius: 6px; }
+.thyroid-panel .personal-caption { margin: 8px 0 0; line-height: 1.55; }
+.thyroid-plot svg { width: 100%; height: 326px; display: block; stroke: none; cursor: crosshair; }
+.thyroid-upper { stroke: #a67535; stroke-width: 1; stroke-dasharray: 4 4; }
+.thyroid-active { stroke: #8499a8; stroke-width: 1; }
+.thyroid-dot { fill: #94601d; }
+.thyroid-pair { fill: #11796d; }
 
 /* Personal baseline comparisons */
 .personal-view, .personal-charts { display: grid; gap: 16px; min-width: 0; }
@@ -2241,4 +2258,62 @@ main {
 @media (max-width: 640px) {
     .personal-nav-long { display: none; }
     .personal-nav-short { display: inline; }
+}
+
+/* Shared date axis for the personal overview. */
+.personal-view .personal-controls { margin-bottom: 0; }
+.trend-overview {
+    min-width: 0;
+    margin: 0;
+    padding: clamp(12px, 2vw, 24px);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+}
+.overview-heading, .overview-controls, .overview-filter, .overview-lane-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+}
+.overview-heading, .overview-lane-head { justify-content: space-between; }
+.overview-controls .segmented button { font-size: 14px; min-height: 36px; }
+.overview-filter { min-height: 40px; gap: 7px; font-size: 14px; cursor: pointer; }
+.overview-filter input { width: 17px; height: 17px; margin: 0; accent-color: #11796d; }
+.overview-intervals, .overview-coverage { color: #536978; font-size: 14px; overflow-wrap: anywhere; }
+.overview-intervals { margin-top: 6px; }
+.trend-overview .personal-legend { margin: 8px 0 10px; overflow-wrap: anywhere; }
+.personal-legend .key-daily::before { background: #536e82; width: 6px; height: 6px; border-radius: 50%; }
+.personal-legend .key-event::before { width: 0; height: 14px; border-left: 2px dashed #913a72; }
+.personal-legend .key-lab::before { background: #94601d; width: 7px; height: 7px; }
+.overview-readout { color: #254c4b; background: #f2f7f6; padding: 6px 9px; border-radius: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.overview-lane { padding: 10px 0 6px; }
+.overview-lane + .overview-lane { border-top: 1px solid var(--line); }
+.overview-lane-head { gap: 2px 12px; align-items: baseline; }
+.overview-lane h3 { font-size: 16px; }
+.overview-lane .personal-unit { margin-left: 6px; font-weight: 400; }
+.overview-change { font-size: 17px; color: #11796d; }
+.overview-value { font-size: 15px; }
+.overview-plot svg {
+    display: block;
+    width: 100%;
+    height: 98px;
+    stroke: none;
+    cursor: crosshair;
+    touch-action: pan-y;
+}
+.overview-plot svg:focus-visible { outline: 2px solid #168b83; outline-offset: 2px; }
+.overview-band { fill: #dfefeb; }
+.overview-event { stroke: #913a72; stroke-dasharray: 4 3; }
+.overview-lab { fill: #94601d; }
+.overview-median { stroke: #11796d; stroke-width: 3.5; }
+.overview-cursor { stroke: #425b70; stroke-width: 1; }
+.overview-point { fill: #536e82; stroke: white; stroke-width: 1; }
+.overview-point.selected { fill: #18344c; }
+.overview-point.excluded { opacity: .32; }
+@media (max-width: 640px) {
+    .overview-controls .segmented button { min-height: 40px; }
+    .overview-lane-head { gap: 2px 8px; }
+    .overview-lane h3 { font-size: 15px; }
+    .overview-value { width: 100%; font-size: 14px; }
+    .overview-coverage { font-size: 13px; }
 }

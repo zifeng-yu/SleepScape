@@ -1,8 +1,9 @@
 /* Pure daily multi-panel SVG trend chart; safe DOM, no fetch or application state. */
 import { el, add, svgEl } from "./dom.js";
-import { number as finite } from "./format.js";
+import { number as finite, numericText } from "./format.js";
 
 const LEFT = 48;
+const RIGHT = 62;
 const HEIGHT = 230;
 const TOP = 16;
 
@@ -14,7 +15,7 @@ const PANELS = [
         series: [
             { key: "resting_hr", label: "静息心率", color: "#dc635d", axis: "left" },
             { key: "sleep_hr", label: "睡眠心率", color: "#dd7a21", axis: "left" },
-            { key: "nonexercise_hr", label: "非运动清醒", color: "#5b6ee1", axis: "left" },
+            { key: "nonexercise_hr", label: "非运动清醒", color: "#5b6ee1", axis: "left", fullDay: true },
         ],
     },
     {
@@ -23,7 +24,7 @@ const PANELS = [
         note: "HRV (ms, 左轴) / 压力 (右轴)",
         series: [
             { key: "hrv_ms", label: "HRV", color: "#8067bd", axis: "left" },
-            { key: "stress", label: "压力", color: "#b83280", axis: "right" },
+            { key: "stress", label: "压力", color: "#b83280", axis: "right", fullDay: true },
         ],
     },
     {
@@ -32,7 +33,7 @@ const PANELS = [
         note: "睡眠评分 / 身体电量充电",
         series: [
             { key: "sleep_score", label: "睡眠评分", color: "#0f9d8a", axis: "left" },
-            { key: "body_battery_charged", label: "身体电量充电", color: "#bd9445", axis: "left" },
+            { key: "body_battery_charged", label: "身体电量充电", color: "#bd9445", axis: "left", fullDay: true },
         ],
         context: [{ key: "awake_count", label: "觉醒次数" }],
     },
@@ -41,8 +42,8 @@ const PANELS = [
         title: "运动负荷",
         note: "日训练负荷 (左轴) / 跑步公里 (右轴)",
         series: [
-            { key: "training_load", label: "训练负荷", color: "#6b7280", axis: "left" },
-            { key: "run_km", label: "跑步 km", color: "#4694bd", axis: "right" },
+            { key: "training_load", label: "训练负荷", color: "#6b7280", axis: "left", fullDay: true },
+            { key: "run_km", label: "跑步 km", color: "#4694bd", axis: "right", fullDay: true },
         ],
         context: [
             { key: "run_avg_hr", label: "跑步均心" },
@@ -51,35 +52,25 @@ const PANELS = [
     },
 ];
 
-function movingAverage(values, window = 7) {
-    return values.map((_, index) => {
-        const sample = values.slice(Math.max(0, index - window + 1), index + 1).filter(finite);
-        if (!sample.length) return null;
-        return Math.round((sample.reduce((sum, value) => sum + value, 0) / sample.length) * 10) / 10;
-    });
+function weekEnding(values, index) {
+    const sample = index < 0 ? [] : values.slice(Math.max(0, index - 6), index + 1).filter(finite);
+    const mean = sample.length >= 4 ? sample.reduce((sum, v) => sum + v, 0) / sample.length : null;
+    return { n: sample.length, mean };
 }
 
-function trendStat(ma) {
-    let end = null;
-    let endIndex = -1;
-    for (let i = ma.length - 1; i >= 0; i--) {
-        if (finite(ma[i])) {
-            end = ma[i];
-            endIndex = i;
-            break;
-        }
+// Window boundaries depend on the local calendar, never on the last non-missing value.
+function seriesStats(series, days, today) {
+    const values = days.map((day) => day[series.key]);
+    const end = days.findLastIndex((day) => series.fullDay ? day.date < today : day.date <= today);
+    const averages = values.map((v, i) => i <= end && finite(v) ? weekEnding(values, i).mean : null);
+    const previous = weekEnding(values, end - 7);
+    const recent = weekEnding(values, end);
+    let direction = null;
+    if (finite(averages[end]) && finite(previous.mean)) {
+        const delta = recent.mean - previous.mean;
+        direction = delta > 0.5 ? "up" : delta < -0.5 ? "down" : "flat";
     }
-    if (end === null) return { delta: null, dir: "flat", endIndex: -1 };
-    let base = end;
-    for (let i = Math.max(0, endIndex - 7); i >= 0; i--) {
-        if (finite(ma[i])) {
-            base = ma[i];
-            break;
-        }
-    }
-    const delta = Math.round((end - base) * 10) / 10;
-    const dir = delta > 0.5 ? "up" : delta < -0.5 ? "down" : "flat";
-    return { delta, dir, endIndex };
+    return { ...series, values, averages, end, previous, recent, direction };
 }
 
 export function range(values) {
@@ -149,174 +140,182 @@ export function pathFor(values, xOf, yOf, color, width, opacity) {
     });
 }
 
-function buildPanel(cfg, days) {
+function drawDates(svg, days, xOf, width) {
+    const last = days.length - 1;
+    const spacing = Math.max(1, Math.floor(width / 64));
+    const intervals = Math.min(last, spacing, Math.max(2, Math.ceil(last / 7)));
+    for (let tick = 0; tick <= intervals; tick++) {
+        const index = intervals ? Math.round(tick * last / intervals) : 0;
+        const x = xOf(index);
+        svg.append(svgEl("line", {
+            x1: x, x2: x, y1: TOP, y2: TOP + HEIGHT, class: "trend-grid", opacity: 0.5,
+        }));
+        const label = axisLabel(days[index].date.slice(5), x, TOP + HEIGHT + 23, "middle");
+        label.classList.add("trend-date");
+        svg.append(label);
+    }
+    svg.append(svgEl("line", {
+        x1: LEFT, x2: LEFT + width, y1: TOP + HEIGHT, y2: TOP + HEIGHT, class: "trend-axis-line",
+    }));
+}
+
+function drawArrow(svg, series, xOf, yOf) {
+    if (!series.direction) return;
+    const x = xOf(series.end);
+    const y = yOf(series.averages[series.end]);
+    const paths = {
+        up: "M 3 3 L 8 -3 L 13 3",
+        down: "M 3 -3 L 8 3 L 13 -3",
+        flat: "M 4 -4 L 10 0 L 4 4",
+    };
+    svg.append(svgEl("path", {
+        class: "trend-end-arrow", d: paths[series.direction], stroke: series.color,
+        transform: `translate(${x} ${y})`, "data-series": series.key, "data-direction": series.direction,
+    }));
+}
+
+function legendItem(series, days) {
+    const item = el("div", "trend-key");
+    item.setAttribute("role", "group");
+    item.style.setProperty("--series-color", series.color);
+    const label = el("span", "", series.label);
+    const end = days[series.end]?.date;
+    const status = end
+        ? `至 ${end.slice(5)} · 前 ${series.previous.n}/7 · 近 ${series.recent.n}/7`
+        : "暂无已结束日";
+    const note = el("small", "", status);
+    const direction = { up: "升高", down: "降低", flat: "基本持平" }[series.direction];
+    item.setAttribute("aria-label", `${series.label}，${status}，${direction || "暂不判断方向"}`);
+    return add(item, label, note);
+}
+
+function buildPanel(cfg, days, today, select, signal) {
     const card = el("section", "card trend-card");
     card.setAttribute("aria-label", cfg.title);
     const svg = svgEl("svg", {
         width: "100%",
         style: `height: ${TOP + HEIGHT + 46}px`,
-        role: "img",
-        "aria-label": `${cfg.title}，${cfg.note}。细线为每日值，粗线为7日移动平均；缺失留空。`,
+        role: "slider", tabindex: 0, "aria-valuemin": 1, "aria-valuemax": days.length,
+        "aria-label": `${cfg.title}，${cfg.note}。左右键切换四图查看日期`,
     });
-    const leftValues = [];
-    const rightValues = [];
-    for (const series of cfg.series) {
-        const values = days.map((day) => day[series.key]);
-        (series.axis === "right" ? rightValues : leftValues).push(...values);
-    }
-    const left = range(leftValues);
-    const right = cfg.series.some((series) => series.axis === "right") ? range(rightValues) : null;
-    const yLeft = (value) => TOP + ((left.max - value) / (left.max - left.min)) * HEIGHT;
-    const yRight = right
-        ? (value) => TOP + ((right.max - value) / (right.max - right.min)) * HEIGHT
-        : yLeft;
+    const series = cfg.series.map((item) => seriesStats(item, days, today));
+    const axisRange = (axis) => range(series.filter((s) => s.axis === axis).flatMap((s) => s.values));
+    const left = axisRange("left");
+    const right = series.some((s) => s.axis === "right") ? axisRange("right") : null;
+    const scale = (axis, v) => TOP + ((axis.max - v) / (axis.max - axis.min)) * HEIGHT;
+    const yLeft = (v) => scale(left, v);
+    const yRight = (v) => scale(right, v);
 
     const title = el("h2", "trend-title", cfg.title);
     const note = el("p", "trend-note", cfg.note);
-    const guide = el("p", "trend-note", "细线为每日值，粗线为7日移动平均。线端箭头表示7日均值的变化方向。");
     const legend = el("div", "trend-legend");
-    for (const series of cfg.series) {
-        const item = el("span", "", series.label);
-        item.style.setProperty("--series-color", series.color);
-        legend.append(item);
-    }
-    const tooltip = el("div", "trend-tooltip");
-    tooltip.hidden = true;
-    tooltip.setAttribute("role", "region");
-    tooltip.setAttribute("aria-label", "趋势详情");
-    add(card, title, note, guide, legend, svg, tooltip);
+    for (const item of series) legend.append(legendItem(item, days));
 
+    // A persistent reading under each chart remains visible while scrolling on a phone.
+    const tooltip = el("div", "trend-tooltip");
+    tooltip.setAttribute("role", "group");
+    tooltip.setAttribute("aria-label", "趋势详情");
+    const date = el("b");
+    tooltip.append(date);
+    const readings = [...series, ...(cfg.context || [])].map((item) => {
+        const row = el("div", "trend-tooltip-row");
+        const label = el("span", "", item.label);
+        if (item.color) {
+            const swatch = el("i", "trend-swatch");
+            swatch.style.background = item.color;
+            label.prepend(swatch);
+        } else {
+            row.classList.add("trend-tooltip-context");
+        }
+        const value = el("span");
+        tooltip.append(add(row, label, value));
+        return { item, value };
+    });
+    add(card, title, note, legend, svg, tooltip);
+
+    const cross = svgEl("line", { y1: TOP, y2: TOP + HEIGHT, class: "trend-cross" });
+    const overlay = svgEl("rect", {
+        class: "trend-plot-area", x: LEFT, y: TOP, height: HEIGHT, fill: "transparent",
+    });
+    let width = 1;
+    let selected = days.length - 1;
+    const xOf = (i) => LEFT + (days.length === 1 ? width / 2 : i * width / (days.length - 1));
+    function placeCursor() {
+        cross.setAttribute("x1", xOf(selected));
+        cross.setAttribute("x2", xOf(selected));
+    }
+    function inspect(index) {
+        selected = index;
+        placeCursor();
+        const day = days[index];
+        date.textContent = day.date;
+        for (const { item, value } of readings) {
+            const raw = finite(day[item.key]) ? day[item.key] : "—";
+            value.textContent = item.averages
+                ? `${raw}（7日 ${numericText(item.averages[index], 1)}）` : raw;
+        }
+        svg.setAttribute("aria-valuenow", index + 1);
+        svg.setAttribute("aria-valuetext", tooltip.textContent);
+    }
     function draw(chartWidth) {
         svg.replaceChildren();
-        tooltip.hidden = true;
-        const width = Math.max(1, chartWidth - LEFT - (right ? 62 : 22));
-        const xOf = (index) => LEFT + (days.length === 1 ? width / 2 : index * width / (days.length - 1));
+        width = Math.max(1, chartWidth - LEFT - RIGHT);
         drawValueGrid(svg, left.ticks, yLeft, LEFT, LEFT + width, LEFT - 10);
         if (right) {
             for (const value of right.ticks)
                 svg.append(axisLabel(value, LEFT + width + 17, yRight(value) + 4));
         }
-
-        const monthTicks = [];
-        if (days.length) {
-            const first = new Date(`${days[0].date}T00:00:00Z`);
-            const last = new Date(`${days[days.length - 1].date}T00:00:00Z`);
-            const cursor = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1));
-            while (cursor <= last) {
-                const iso = cursor.toISOString().slice(0, 10);
-                const index = days.findIndex((day) => day.date === iso);
-                if (index >= 0) monthTicks.push(index);
-                cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-            }
+        drawDates(svg, days, xOf, width);
+        for (const item of series) {
+            const yOf = item.axis === "right" ? yRight : yLeft;
+            svg.append(...pathFor(item.values, xOf, yOf, item.color, 1, 0.4));
+            svg.append(...pathFor(item.averages, xOf, yOf, item.color, 2.5, 0.95));
+            drawArrow(svg, item, xOf, yOf);
         }
-        let previousTick = -Infinity;
-        for (const index of (monthTicks.length ? monthTicks : [0, days.length - 1])) {
-            if (xOf(index) - previousTick < 58) continue;
-            previousTick = xOf(index);
-            const x = xOf(index);
-            svg.append(svgEl("line", { x1: x, y1: TOP, x2: x, y2: TOP + HEIGHT, class: "trend-grid", opacity: 0.5 }));
-            svg.append(axisLabel(days[index].date.slice(5), x, TOP + HEIGHT + 20, index === 0 ? "start" : "middle"));
-        }
-        svg.append(svgEl("line", { x1: LEFT, y1: TOP + HEIGHT, x2: LEFT + width, y2: TOP + HEIGHT, class: "trend-axis-line" }));
-
-        const averages = {};
-        for (const series of cfg.series) {
-            const values = days.map((day) => day[series.key]);
-            averages[series.key] = movingAverage(values);
-            if (series.key === "nonexercise_hr") {
-                averages[series.key] = averages[series.key].map((avg, index) => finite(values[index]) ? avg : null);
-            }
-            const yOf = series.axis === "right" ? yRight : yLeft;
-            svg.append(...pathFor(values, xOf, yOf, series.color, 1, 0.35));
-            svg.append(...pathFor(averages[series.key], xOf, yOf, series.color, 2, 0.95));
-            const stat = trendStat(averages[series.key]);
-            if (stat.endIndex >= 0) {
-                const x = xOf(stat.endIndex);
-                const y = yOf(averages[series.key][stat.endIndex]);
-                const d =
-                    stat.dir === "up"
-                        ? `M ${x + 3} ${y + 3} L ${x + 8} ${y - 3} L ${x + 13} ${y + 3}`
-                        : stat.dir === "down"
-                          ? `M ${x + 3} ${y - 3} L ${x + 8} ${y + 3} L ${x + 13} ${y - 3}`
-                          : `M ${x + 4} ${y - 4} L ${x + 10} ${y} L ${x + 4} ${y + 4}`;
-                svg.append(svgEl("path", { class: "trend-end-arrow", d, stroke: series.color }));
-            }
-        }
-
-        const cross = svgEl("line", { x1: 0, y1: TOP, x2: 0, y2: TOP + HEIGHT, class: "trend-cross", style: "display:none" });
-        const overlay = svgEl("rect", { class: "trend-plot-area", x: LEFT, y: TOP, width: width, height: HEIGHT, fill: "transparent", style: "cursor:crosshair" });
+        overlay.setAttribute("width", width);
+        placeCursor();
         svg.append(cross, overlay);
-        function hide() {
-            cross.style.display = "none";
-            tooltip.hidden = true;
-        }
-        function showAt(clientX, clientY) {
-            const point = svg.createSVGPoint();
-            point.x = clientX;
-            point.y = clientY;
-            const local = point.matrixTransform(svg.getScreenCTM().inverse());
-            if (local.x < LEFT - 8 || local.x > LEFT + width + 8 || local.y < TOP - 8 || local.y > TOP + HEIGHT + 8) {
-                hide();
-                return;
-            }
-            const ratio = Math.max(0, Math.min(1, (local.x - LEFT) / width));
-            const index = Math.round(ratio * (days.length - 1));
-            const day = days[index];
-            if (!day) return hide();
-            const x = xOf(index);
-            cross.setAttribute("x1", x);
-            cross.setAttribute("x2", x);
-            cross.style.display = "";
-            tooltip.replaceChildren(el("b", "", day.date));
-            for (const series of cfg.series) {
-                const raw = day[series.key];
-                const avg = averages[series.key][index];
-                const row = el("div", "trend-tooltip-row");
-                const label = el("span");
-                const swatch = el("i", "trend-swatch");
-                swatch.style.background = series.color;
-                label.append(swatch, document.createTextNode(series.label));
-                const value = el("span", "", `${finite(raw) ? raw : "—"}（7日 ${finite(avg) ? avg : "—"}）`);
-                add(row, label, value);
-                tooltip.append(row);
-            }
-            for (const item of cfg.context || []) {
-                const row = el("div", "trend-tooltip-row trend-tooltip-context");
-                add(
-                    row,
-                    el("span", "", item.label),
-                    el("span", "", finite(day[item.key]) ? day[item.key] : "—"),
-                );
-                tooltip.append(row);
-            }
-            tooltip.hidden = false;
-            const box = svg.getBoundingClientRect();
-            const cardBox = card.getBoundingClientRect();
-            const halfWidth = tooltip.offsetWidth / 2;
-            const left = Math.max(halfWidth, Math.min(card.clientWidth - halfWidth, box.left - cardBox.left + x));
-            const pointerY = clientY - cardBox.top;
-            const tipHeight = tooltip.offsetHeight;
-            const below = pointerY - tipHeight - 14 < 60;
-            tooltip.style.transform = below ? "translate(-50%, 0)" : "translate(-50%, -100%)";
-            let top = below ? pointerY + 16 : pointerY - 14;
-            top = Math.max(8, Math.min(card.clientHeight - tipHeight - 8, top));
-            tooltip.style.left = `${left}px`;
-            tooltip.style.top = `${top}px`;
-        }
-        overlay.addEventListener("pointermove", (event) => showAt(event.clientX, event.clientY));
-        overlay.addEventListener("pointerleave", hide);
-        overlay.addEventListener("pointerdown", (event) => showAt(event.clientX, event.clientY));
     }
-    new ResizeObserver(([entry]) => {
+
+    function pick(event) {
+        const box = overlay.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+        select(Math.round(ratio * (days.length - 1)));
+    }
+    overlay.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "mouse") pick(event);
+    });
+    overlay.addEventListener("click", pick);
+    svg.addEventListener("keydown", (event) => {
+        const index = {
+            ArrowLeft: selected - 1, ArrowRight: selected + 1, Home: 0, End: days.length - 1,
+        }[event.key];
+        if (index === undefined) return;
+        event.preventDefault();
+        select(Math.max(0, Math.min(days.length - 1, index)));
+    });
+    const observer = new ResizeObserver(([entry]) => {
         if (entry.contentRect.width > 0) draw(entry.contentRect.width);
-    }).observe(svg);
-    return card;
+    });
+    observer.observe(svg);
+    signal?.addEventListener("abort", () => observer.disconnect(), { once: true });
+    return { card, inspect };
 }
 
-export function trendPanels(days) {
+export function trendPanels(days, today, signal) {
     const shell = el("div", "trend-panels");
     if (!days.length) return shell;
-    for (const cfg of PANELS) shell.append(buildPanel(cfg, days));
+    const picker = el("select");
+    days.forEach((day) => picker.add(new Option(day.date, day.date)));
+    shell.append(add(el("label", "trend-picker", "联动查看日期"), picker));
+    const panels = PANELS.map((cfg) => buildPanel(cfg, days, today, select, signal));
+    shell.append(...panels.map((p) => p.card));
+    function select(index) {
+        picker.selectedIndex = index;
+        for (const panel of panels) panel.inspect(index);
+    }
+    picker.addEventListener("change", () => select(picker.selectedIndex));
+    select(days.length - 1);
     return shell;
 }
 

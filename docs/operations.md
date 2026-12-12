@@ -154,7 +154,7 @@ uv run --locked sleepscape trend-backfill --start 2026-08-01 --end 2026-12-09
 
 `trend-prepare`重复运行返回`already_initialized`。日任务在采集结束并释放采集锁后按实际心率请求记录更新已结束日，并补算历史遗漏。即使当前日的采集已完成而跳过联网，本地重算仍会执行；未初始化时跳过，不影响采集、完整性检查或报告。`trend-backfill`只读取已入库的逐点心率、睡眠窗口与活动窗口，不访问Garmin；若历史逐点心率不足，先用既有`garmin-collect`补采对应窗口，再回填。GET/doctor不建表、不联网。
 
-打开 `/sleep?view=trend` 查看结果。检查当日静息心率时查看同来源日的心率摘要。若前一日非运动清醒心率仍为空，依次核对该日心率的抓取时间、日任务的 `trend` 阶段以及该日是否有有效样本。[字段与显示条件](data-contract.md#生理趋势视图合同)
+打开 `/sleep?view=trend`，用鼠标悬停、点按或在图内按左右方向键，四图同步选日。先对照各图当日读数，再核对图例中的比较日期和有效天数。检查当日静息心率时查看同来源日的心率摘要。若前一日非运动清醒心率仍为空，依次核对该日心率的抓取时间、日任务的 `trend` 阶段以及该日是否有有效样本。[字段与显示条件](data-contract.md#生理趋势视图合同)
 
 ## 个人趋势对照管理
 
@@ -180,6 +180,45 @@ uv run --locked sleepscape personal-trend-build \
 ```
 
 更新未跑步日基准时可复用已有的私有逐日 CSV，并选择尚未使用的包版本和输出文件名。重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，先看参照版本，再选择近 30 或 90 日。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
+
+在「综合趋势」切换「相邻两周」和「标记前后」。勾选「仅比较未跑步日」后先查看每条轨道的保留天数、跑步日和背景未知日。下方「全部观测」和甲功面板仍展示全部有效日。通过「查看日值」、点按轨道或方向键对齐同一天。选中有检验的日期会同步切换「检验日」，也可从检验日反查当天观测。
+
+### 私有甲功记录
+
+只在需要时启用。按[甲功与同期观测合同](data-contract.md#甲功与同期观测)在私有目录准备完整记录。复查时保留此前各日记录，逐项核对原报告，未知单位或参考范围留空。不要把病历、报告图片、身份资料或检验数值放进仓库、命令参数、日志或截图。
+
+在运行目录以服务账号执行以下步骤，目录权限为 700，文件为 600。先以 `umask 077` 创建私有目录，将核对过的完整文件经加密通道放到该目录的 `thyroid.pending.json`，再执行校验与原子替换。命令默认拒绝删除或改写已有日期，需更正旧记录时应先另行核对并私下保存原始证据。
+
+```sh
+umask 077
+.venv/bin/python -B - <<'PY'
+from sleepscape.config import Settings
+from sleepscape.storage.ledger import private_directory
+private_directory(Settings().data_dir / "medical", create=True)
+PY
+# 完成私有文件传输后执行以下命令
+.venv/bin/python -B - <<'PY'
+from sleepscape.config import Settings
+from sleepscape.domain.thyroid import ThyroidHistory
+from sleepscape.storage.ledger import private_directory, read_ledger, write_ledger
+folder = Settings().data_dir / "medical"
+if not private_directory(folder):
+    raise SystemExit("missing private directory")
+target, pending = folder / "thyroid.json", folder / "thyroid.pending.json"
+limit = 128 * 1024
+old = ThyroidHistory.model_validate(read_ledger(target, limit, missing={"samples": []}))
+payload = read_ledger(pending, limit)
+new = ThyroidHistory.model_validate(payload)
+if not new.samples or any(row not in new.samples for row in old.samples):
+    raise SystemExit("check existing entries")
+write_ledger(target, payload, limit)
+if read_ledger(target, limit) != payload:
+    raise SystemExit("check published file")
+pending.unlink()
+PY
+```
+
+刷新个人趋势页核对检验日期，无需重启或迁移数据库。若未显示，检查日期窗口、文件属主、权限及格式。此文件独立于数据库和成套备份，迁移时单独私下保留并核验。
 
 ## 模型配置与连接核验
 

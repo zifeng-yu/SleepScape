@@ -12,10 +12,12 @@ from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import require_visible_night, visible_start
 from sleepscape.domain.personal_exercise import exercise_day, valid_daily_summary
 from sleepscape.domain.personal_trend import calculate_trend, valid_metric_value, validate_baseline
+from sleepscape.domain.thyroid import ThyroidHistory
 from sleepscape.json_codec import load_unique_json
 from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.services.trend import RESTING_HR_SOURCES
 from sleepscape.storage import personal_trend as store
+from sleepscape.storage.ledger import private_directory, read_ledger
 from sleepscape.storage.personal_trend import PersonalTrendError
 from sleepscape.storage.reader import SUCCESS, DashboardReader
 
@@ -185,6 +187,23 @@ def _span(reader, first, last, today, zone):
     return health, exercise
 
 
+def _thyroid_view(data_dir: Path, days: list[dict]) -> dict:
+    """A separate private file is optional. Reject it as a whole on any schema error."""
+    folder = data_dir / "medical"
+    missing = {"state": "not_configured", "samples": []}
+    try:
+        if not private_directory(folder):
+            return missing
+        absent = object()
+        payload = read_ledger(folder / "thyroid.json", 128 * 1024, missing=absent)
+        if payload is absent:
+            return missing
+        history = ThyroidHistory.model_validate(payload)
+    except (OSError, ValueError, RecursionError, OverflowError):
+        return {"state": "invalid", "samples": []}
+    return {"state": "available", "samples": history.project(days)}
+
+
 def personal_trend_view(settings, end=None, days=30):
     zone = ZoneInfo(settings.timezone)
     today = datetime.now(zone).date()
@@ -225,10 +244,18 @@ def personal_trend_view(settings, end=None, days=30):
                 left = through + timedelta(days=1)
         data_as_of = reader.data_as_of()
     result = calculate_trend(
-        health, exercise, package, start=start, end=end, today=today, event_date=event_date
+        health,
+        exercise,
+        package,
+        start=start,
+        end=end,
+        today=today,
+        event_date=event_date,
+        display_start=cutoff,
     )
     return {
         **result,
+        "thyroid": _thyroid_view(settings.data_dir, result["days"] + result["event_days"]),
         "timezone": settings.timezone,
         "generated_at": datetime.now(UTC).isoformat(),
         "data_as_of": data_as_of,

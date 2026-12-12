@@ -9,6 +9,7 @@ from functools import cache
 from statistics import median
 
 from sleepscape.domain.calendar import dates as calendar_dates
+from sleepscape.domain.dashboard_dates import visible_start
 from sleepscape.json_codec import canonical_json
 
 METRICS = ("sleep_avg_hr", "resting_hr", "hrv_ms", "stress")
@@ -356,22 +357,18 @@ def _empty_group():
     return {"n": 0, "weeks": 0, "median": None, "p10": None, "p90": None, "run_km_median": None}
 
 
-def _week_state(prior, recent, reference, delta):
-    if (
-        delta is None
-        or prior["n"] != 7
-        or recent["n"] != 7
-        or reference["week_noise"] is None
-        or reference["median"] is None
-    ):
-        return "insufficient"
+def _week_comparison(prior, recent, reference, delta):
+    if delta is None or prior["n"] != 7 or recent["n"] != 7:
+        return "insufficient", "recent_coverage"
+    if reference["week_noise"] is None or reference["median"] is None:
+        return "insufficient", "history_coverage"
     if abs(delta) <= reference["week_noise"]:
-        return "within"
+        return "within", None
     prev = prior["median"] - reference["median"]
     now = recent["median"] - reference["median"]
     if prev * now < 0:
-        return "crossed"
-    return "toward" if abs(now) < abs(prev) else "away"
+        return "crossed", None
+    return ("toward" if abs(now) < abs(prev) else "away"), None
 
 
 def _point_reader(health, exercise_for, cohorts, today, baseline):
@@ -382,8 +379,11 @@ def _point_reader(health, exercise_for, cohorts, today, baseline):
         value = None if (k == "stress" and d >= today) else _health(health, d, k)
         bg_day = _background(d, k)
         bg = exercise_for(bg_day)
-        values = [_health(health, x, k) for x in calendar_dates(d - DAY * 6, d)]
-        values = [v for v in values if v is not None]
+        values = [
+            v
+            for x in calendar_dates(d - DAY * 6, d)
+            if (k != "stress" or x < today) and (v := _health(health, x, k)) is not None
+        ]
         matches = {}
         position = (
             _position(value, baseline["metrics"][k]) if baseline and day > baseline["end"] else None
@@ -404,6 +404,7 @@ def _point_reader(health, exercise_for, cohorts, today, baseline):
         return {
             "value": value,
             "rolling": median(values) if value is not None and len(values) >= 4 else None,
+            "rolling_n": len(values),
             "source": row.get("sources", {}).get(k),
             "stale": row.get("stale", {}).get(k, False),
             "position": position,
@@ -422,18 +423,30 @@ def _point_reader(health, exercise_for, cohorts, today, baseline):
     return read
 
 
-def _window(point, k, start, end, cohorts, minimum):
+def _window_stats(points, minimum):
+    return {
+        "n": len(points),
+        "median": median(p["value"] for p in points) if len(points) >= minimum else None,
+        "high": sum(p["position"] == "high" for p in points),
+        "low": sum(p["position"] == "low" for p in points),
+    }
+
+
+def _window(point, k, start, end, cohorts, minimum, display_start):
     dates = calendar_dates(start, end)
-    observed = [(d, v) for d in dates if (v := point(d, k))["value"] is not None]
+    observed = [p for d in dates if (p := point(d, k))["value"] is not None]
+    # _exercise_value exposes zero only for a complete day with no recorded runs.
+    non_running = [p for p in observed if p["background_run_km"] == 0]
+    unknown = sum(p["background_run_km"] is None for p in observed)
     matches = {}
     for name, ref in cohorts.items():
-        matched = [(d, p) for d, p in observed if p["matches"][name]["median"] is not None]
-        delta = [p["value"] - p["matches"][name]["median"] for _, p in matched]
+        matched = [p for p in observed if p["matches"][name]["median"] is not None]
+        delta = [p["value"] - p["matches"][name]["median"] for p in matched]
         overall = ref["metrics"][k]["median"] if ref else None
         matches[name] = {
             "n": len(delta),
             "median_delta": median(delta) if len(delta) >= 3 else None,
-            "overall_delta": median(p["value"] - overall for _, p in matched)
+            "overall_delta": median(p["value"] - overall for p in matched)
             if len(delta) >= 3 and overall is not None
             else None,
         }
@@ -441,11 +454,14 @@ def _window(point, k, start, end, cohorts, minimum):
         "start": start.isoformat(),
         "end": end.isoformat() if dates else None,
         "expected": len(dates),
-        "n": len(observed),
-        "exercise_covered_n": sum(p["group"] is not None for _, p in observed),
-        "median": median(p["value"] for _, p in observed) if len(observed) >= minimum else None,
-        "high": sum(p["position"] == "high" for _, p in observed),
-        "low": sum(p["position"] == "low" for _, p in observed),
+        "outside_display": sum(d < display_start for d in dates) if display_start else 0,
+        **_window_stats(observed, minimum),
+        "non_running": {
+            **_window_stats(non_running, minimum),
+            "excluded_running": len(observed) - len(non_running) - unknown,
+            "unknown_background": unknown,
+        },
+        "exercise_covered_n": sum(p["group"] is not None for p in observed),
         "matches": matches,
     }
 
@@ -470,7 +486,13 @@ def _summary(metrics):
     high = rec["high"] >= rec["low"]
     count = max(rec["high"], rec["low"])
     if count >= 5:
-        first = f"{label}近一周有 {count}/{rec['n']} 个有效日偏{'高' if high else '低'}。"
+        outside = rec["outside_display"]
+        missing = rec["expected"] - rec["n"] - outside
+        clipped = f"展示范围外 {outside} 天，" if outside else ""
+        first = (
+            f"{label}近一周有 {count}/{rec['n']} 个有效日偏{'高' if high else '低'}，"
+            f"{clipped}缺测 {missing} 天。"
+        )
     elif all(
         metrics[k]["recent"]["n"] >= 5 and metrics[k]["reference"]["median"] is not None
         for k in priority
@@ -490,25 +512,39 @@ def _summary(metrics):
     return [first]
 
 
-def calculate_trend(health, exercise, package, *, start, end, today, event_date=None):
-    """Read-only projection. The caller bounds input dates at the private visibility cutoff."""
+def calculate_trend(
+    health, exercise, package, *, start, end, today, event_date=None, display_start=None
+):
+    """Project recent and marked windows without using observations before the display cutoff."""
     if end > today:
         raise ValueError("invalid_personal_trend_end")
+    if display_start:
+        first_visible = display_start.isoformat()
+        health = {d: row for d, row in health.items() if d >= first_visible}
+        exercise = {d: row for d, row in exercise.items() if d >= first_visible}
     exercise_for = _exercise_reader(exercise)
     cohorts = {"summer": package["summer"] if package else None}
     if package and package["extended"]:
         cohorts["extended"] = package["extended"]
     baseline = package.get("non_running") if package else None
     point = _point_reader(health, exercise_for, cohorts, today, baseline)
-    event_date = event_date if event_date is not None and event_date <= end else None
-    days = [
-        {
-            "date": d.isoformat(),
-            "exercise": exercise_for(d),
-            "metrics": {k: point(d, k) for k in METRICS},
-        }
-        for d in calendar_dates(start, end)
-    ]
+
+    def daily_rows(first, last):
+        return [
+            {
+                "date": d.isoformat(),
+                "exercise": exercise_for(d),
+                "metrics": {k: point(d, k) for k in METRICS},
+            }
+            for d in calendar_dates(visible_start(first, display_start), last)
+        ]
+
+    days = daily_rows(start, end)
+    event_days = []
+    if event_date and (event_date > end or (display_start and event_date < display_start)):
+        event_date = None
+    if event_date:
+        event_days = daily_rows(event_date - DAY * 7, min(end, event_date + DAY * 4))
     metrics = {}
     for k in METRICS:
         cutoff = min(end, today - DAY) if k == "stress" else end
@@ -524,18 +560,31 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
             n=agg.get("n", 0),
             week_windows=agg.get("week_windows", 0),
         )
-        recent = _window(point, k, cutoff - DAY * 6, cutoff, cohorts, 4)
-        previous = _window(point, k, cutoff - DAY * 13, cutoff - DAY * 7, cohorts, 4)
+        recent = _window(point, k, cutoff - DAY * 6, cutoff, cohorts, 4, display_start)
+        previous = _window(point, k, cutoff - DAY * 13, cutoff - DAY * 7, cohorts, 4, display_start)
         delta = None
         if previous["median"] is not None and recent["median"] is not None:
             delta = recent["median"] - previous["median"]
+        week_state, week_reason = _week_comparison(previous, recent, reference, delta)
         before, after = None, None
         if event_date:
             before = _window(
-                point, k, event_date - DAY * 7, min(cutoff, event_date - DAY), cohorts, 3
+                point,
+                k,
+                event_date - DAY * 7,
+                min(cutoff, event_date - DAY),
+                cohorts,
+                3,
+                display_start,
             )
             after = _window(
-                point, k, event_date + DAY, min(cutoff, event_date + DAY * 4), cohorts, 3
+                point,
+                k,
+                event_date + DAY,
+                min(cutoff, event_date + DAY * 4),
+                cohorts,
+                3,
+                display_start,
             )
         metrics[k] = {
             "reference": reference,
@@ -545,13 +594,15 @@ def calculate_trend(health, exercise, package, *, start, end, today, event_date=
             "recent": recent,
             "previous": previous,
             "week_delta": delta,
-            "week_state": _week_state(previous, recent, reference, delta),
+            "week_state": week_state,
+            "week_reason": week_reason,
             "event_before": before,
             "event_after": after,
         }
     prior_year = package["prior_year"] if package and end > PRIOR_YEAR[1] else {}
     return {
         "days": days,
+        "event_days": event_days,
         "metrics": metrics,
         "summary": _summary(metrics),
         "prior_year": prior_year,

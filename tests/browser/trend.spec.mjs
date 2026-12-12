@@ -27,7 +27,7 @@ test("four neutral panels render with disclaimer and no diagnosis or event marke
     expect(await page.locator(".trend-card svg").count()).toBe(4);
 });
 
-test("hover reveals a safe tooltip with raw and 7-day values", async ({ page }) => {
+test("hover updates safe readouts with raw and 7-day values", async ({ page }) => {
     await openTrend(page);
     await page.locator(".trend-plot-area").first().hover();
     const tooltip = page.locator(".trend-tooltip").first();
@@ -40,6 +40,72 @@ test("hover reveals a safe tooltip with raw and 7-day values", async ({ page }) 
         await expect(card.locator(".trend-tooltip")).toBeVisible();
         await expect(card.locator(".trend-tooltip")).toContainText(label);
     }
+});
+
+test("calendar ticks and selection stay aligned across all four panels", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.route("**/api/v1/trend*", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.days = data.days.slice(-25);
+        data.window.start = data.days[0].date;
+        data.window.days = data.days.length;
+        await route.fulfill({ response, json: data });
+    });
+    await openTrend(page);
+    const picker = page.getByLabel("联动查看日期");
+    const days = await picker.locator("option").allTextContents();
+    const charts = page.locator(".trend-card svg");
+    const plot = page.locator(".trend-plot-area").first();
+    await expect(plot).toBeVisible();
+    const positions = await page.locator(".trend-plot-area").evaluateAll((areas) =>
+        areas.map((area) => [area.getBoundingClientRect().left, area.getBoundingClientRect().width])
+    );
+    expect(positions).toHaveLength(4);
+    for (const position of positions) expect(position).toEqual(positions[0]);
+    const ticks = await charts.first().locator(".trend-date").allTextContents();
+    expect(ticks.length).toBeGreaterThanOrEqual(3);
+    expect(ticks[0]).toBe(days[0].slice(5));
+    expect(ticks.at(-1)).toBe(days.at(-1).slice(5));
+    const readouts = page.locator(".trend-tooltip b");
+    await plot.hover({ position: { x: 2, y: 10 } });
+    await expect(readouts).toHaveText(Array(4).fill(days[0]));
+    await charts.first().press("ArrowRight");
+    await expect(picker).toHaveValue(days[1]);
+    await expect(readouts).toHaveText(Array(4).fill(days[1]));
+    await picker.selectOption(days.at(-2));
+    await expect(readouts).toHaveText(Array(4).fill(days.at(-2)));
+    await plot.click({ position: { x: positions[0][1] - 2, y: 30 } });
+    await expect(readouts).toHaveText(Array(4).fill(days.at(-1)));
+});
+
+test("weekly directions require two eligible windows and never shift past a gap", async ({ page }) => {
+    await page.route("**/api/v1/trend*", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const days = data.days;
+        data.today = days.at(-1).date;
+        days.forEach((day, i) => {
+            const age = days.length - 1 - i;
+            day.sleep_hr = age === 0 ? null : age <= 6 ? 52 : 49;
+            day.resting_hr = age <= 3 ? 58 : age <= 6 ? null : 53;
+            day.hrv_ms = age === 0 ? 70 : null;
+            day.sleep_score = age <= 6 ? 75 : age <= 10 ? null : 80;
+            day.stress = age === 0 ? 95 : age <= 7 ? 19 : 21;
+        });
+        await route.fulfill({ response, json: data });
+    });
+    await openTrend(page);
+    const arrow = (key) => page.locator(`.trend-end-arrow[data-series="${key}"]`);
+    for (const key of ["sleep_hr", "hrv_ms", "sleep_score"]) await expect(arrow(key)).toHaveCount(0);
+    await expect(arrow("resting_hr")).toHaveAttribute("data-direction", "up");
+    await expect(arrow("stress")).toHaveAttribute("data-direction", "down");
+    const readings = page.locator(".trend-tooltip-row");
+    await expect(readings.filter({ hasText: "压力" })).toContainText("95（7日 —）");
+    await expect(readings.filter({ hasText: "睡眠心率" })).toContainText("—（7日 —）");
+    const keys = page.locator(".trend-key");
+    await expect(keys.filter({ hasText: "静息心率" })).toContainText("前 7/7 · 近 4/7");
+    await expect(keys.filter({ hasText: "压力" })).toContainText("前 7/7 · 近 7/7");
 });
 
 test("a withheld non-exercise day has no daily value or moving average", async ({ page }) => {

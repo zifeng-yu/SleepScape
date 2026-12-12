@@ -2,6 +2,8 @@
 import { el, add, factList, svgEl } from "./dom.js";
 import { numericText, signedNumericText as signed } from "./format.js";
 import { axisLabel, drawValueGrid, range, pathFor } from "./trend-chart.js";
+import { trendOverview } from "./trend-overview.js";
+import { thyroidPanel } from "./thyroid-panel.js";
 
 const METRICS = [
     ["sleep_avg_hr", "睡眠平均心率", "次/分"],
@@ -14,7 +16,7 @@ const band = (r) => Number.isFinite(r?.p10) && Number.isFinite(r?.p90)
     ? `${fmt(r.p10)}–${fmt(r.p90)}` : "范围不足";
 const positionLabel = { high: "高于参照", low: "低于参照", within: "参照范围内" };
 const weekLabel = { within: "在历史周波动内", toward: "靠近历史中位数", away: "远离历史中位数",
-    crossed: "跨过历史中位数", unchanged: "持平", insufficient: "周覆盖不足" };
+    crossed: "跨过历史中位数", unchanged: "持平" };
 const sourceLabel = {
     sleep: "Garmin 睡眠详情", sleep_summaries: "Garmin 睡眠摘要", hrv: "Garmin 夜间 HRV",
     hrv_summaries: "Garmin HRV 摘要", daily: "Garmin 逐日详情", heart_rate: "Garmin 心率摘要",
@@ -29,6 +31,17 @@ const packLabel = {
 
 function shortWindow(w) {
     return w?.expected ? `${w.start} 至 ${w.end} · ${w.n}/${w.expected} 天` : "尚未进入窗口";
+}
+
+function weeklyComparison(info, unit) {
+    const delta = Number.isFinite(info.week_delta) ? `${signed(info.week_delta)} ${unit} · ` : "";
+    if (info.week_reason === "recent_coverage" || info.previous.n < 7 || info.recent.n < 7) {
+        return `${delta}两周观测未满（前周 ${info.previous.n}/7 天，近周 ${info.recent.n}/7 天）`;
+    }
+    if (info.week_reason === "history_coverage" || !Number.isFinite(info.reference?.week_noise)) {
+        return `${delta}两周观测齐全，历史周波动样本不足`;
+    }
+    return `${delta}${weekLabel[info.week_state] || "暂无比较"}（历史周波动 ${fmt(info.reference.week_noise)} ${unit}）`;
 }
 
 function table(headers, rows, label) {
@@ -69,10 +82,11 @@ function plot(host, days, series, refs, positions, marker, select, signal) {
     function cursor(index) {
         selected = index;
         if (cross) {
+            cross.style.display = index < 0 ? "none" : "";
             cross.setAttribute("x1", x(index));
             cross.setAttribute("x2", x(index));
         }
-        if (days[index]) svg.setAttribute("aria-description", days[index].date);
+        svg.setAttribute("aria-description", days[index]?.date ?? "所选日期在图外");
     }
     function draw() {
         width = Math.max(160, Math.floor(host.clientWidth));
@@ -153,7 +167,7 @@ function metricPanel(data, key, title, unit, select, signal) {
     section.append(detail);
     const labels = [
         ["近 7 日中位数", `${fmt(recent?.median)} ${unit} · ${shortWindow(recent)}`],
-        ["与前 7 日相比", `${signed(info.week_delta)} ${unit} · ${weekLabel[info.week_state] || "覆盖不足"}（历史周波动 ${fmt(info.reference?.week_noise)} ${unit}）`],
+        ["与前 7 日相比", weeklyComparison(info,unit)],
         ["近 7 日高于 / 低于未跑步日范围", Number.isFinite(info.reference?.p10) ? `${fmt(recent?.high)} / ${fmt(recent?.low)} 天` : "未跑步日参照不足"],
     ];
     section.append(factList(labels,"personal-facts"));
@@ -169,7 +183,10 @@ function metricPanel(data, key, title, unit, select, signal) {
     function inspect(i) {
         cursor(i);
         const point = points[i], r = refs[i];
-        if (!point) return;
+        if (!point) {
+            detail.textContent = "所选日期在详情窗口外，可在综合趋势查看标记前后的日值。";
+            return;
+        }
         const parts = [days[i].date, `${fmt(point.value)} ${unit}`, `7 日中位 ${fmt(point.rolling)}`];
         if (Number.isFinite(r?.median)) parts.push(`参照中位 ${fmt(r.median)}（${band(r)}）`);
         if (pos[i]) parts.push(positionLabel[pos[i]]);
@@ -193,28 +210,32 @@ export function personalTrendView(data, days, change, signal) {
     period.addEventListener("change",()=>change(input.value,Number(period.value)));
     add(controls,add(el("label","","截止日期 "),input),add(el("label","","范围 "),period));
     const summary = el("section","card personal-summary");
-    add(summary,el("h2","","近期观察"),el("p","personal-caption",`${data.window.start} 至 ${data.window.end} · ${data.window.days} 个自然日`));
+    add(summary,el("h2","","全部观测 · 趋势详情"),el("p","personal-caption",`${data.window.start} 至 ${data.window.end} · ${data.window.days} 个自然日`));
     for (const line of data.summary || []) summary.append(el("p","",line));
-    if (data.event) summary.append(el("p","personal-caption",`时间标记 · ${data.event.date} · ${data.event.label}`));
-    summary.prepend(el("p","personal-caption","基准取自历史未跑步日。心率和 HRV 按前一天是否跑步筛选，全天压力按当天筛选。"));
-    add(shell,controls,summary);
+    summary.append(el("p","personal-caption","以下详情使用全部有效日，与历史未跑步日对照。综合趋势的筛选仅作用于上方比较。"));
+    shell.append(controls);
     if (packLabel[data.baseline_state]) shell.append(el("p","notice",packLabel[data.baseline_state]));
     if (!data.days.length) { shell.append(el("p","empty-state","此范围暂无可见观测。")); return shell; }
     const picker = el("select");
     picker.setAttribute("aria-label", "查看日值");
-    data.days.forEach((d)=>picker.add(new Option(d.date,d.date)));
+    const observations = new Map([...(data.event_days ?? []), ...data.days].map(day => [day.date, day]));
+    for (const date of [...observations.keys()].sort()) picker.add(new Option(date,date));
     controls.append(add(el("label","","查看日值 "),picker));
     const charts = el("div","personal-charts");
-    shell.append(charts);
-    let selected = data.days.length-1;
-    function inspect(i) {
-        selected=i;
-        picker.selectedIndex=i;
-        for (const p of panels) p.inspect(i);
+    function inspect(date) {
+        picker.value = date;
+        overview.inspect(observations.get(date));
+        thyroid?.inspect?.(date);
+        const index = data.days.findIndex(day => day.date === date);
+        for (const panel of panels) panel.inspect(index);
     }
-    const panels = METRICS.map(([key,title,unit])=>metricPanel(data,key,title,unit,inspect,signal));
+    const overview = trendOverview(data, METRICS, inspect, signal);
+    const selectIndex = index => inspect(data.days[index].date);
+    const panels = METRICS.map(([key,title,unit])=>metricPanel(data,key,title,unit,selectIndex,signal));
+    const thyroid = thyroidPanel(data, signal, inspect);
     charts.append(...panels.map(p=>p.section));
-    picker.addEventListener("change",()=>inspect(picker.selectedIndex));
-    inspect(selected);
+    add(shell,overview.section,thyroid?.section,summary,charts);
+    picker.addEventListener("change",()=>inspect(picker.value));
+    inspect(data.days.at(-1).date);
     return shell;
 }

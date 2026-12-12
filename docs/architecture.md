@@ -18,6 +18,8 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 环境设备 → USB 或 HTTPS → 分钟、事件与锚点 → UTC 索引
 设备事件短片 → 独立认证与私有音频库 → 按 Garmin 睡眠窗口裁剪
 看板 GET → 只读快照及运行元数据       看板同源 PUT → 晨起睡感
+个人趋势 GET → 可见观测与历史统计包 → 综合趋势、全部观测详情
+             ↘ 私有检验白名单校验 → 甲功与同期观测
 维护 04:00 → 锁内复制数据库与运行账本 → 锁外校验、临时恢复、导出与保留
 ```
 
@@ -54,9 +56,10 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 | 日任务与模型 | `services/daily.py` 协调采集结束后的本地复查和报告处理。`model_call.py` 监督限时子进程，`model_health.py` 负责显式合成探针。模型协议、配置、投影及审计见[模型层方案](plans/models.md#参考与分层)。 |
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |
-| 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。`trend.js` 与 `trend-chart.js` 渲染第四看板四面板每日趋势。 |
-| 生理趋势 | `domain/hr_segments.py` 纯分段计算，`storage/trend.py` 可选派生表，`services/trend.py` 只读投影与显式维护。原生指标复用既有标准化记录；GET 不迁移、不联网，日任务在采集锁外更新派生值。 |
-| 个人趋势对照 | 本机通过受控 Garmin 适配器将资料整理为逐日 CSV、提取分布。云端可选的 personal_trend 表组保管各版聚合包与当前指针；领域层负责日窗、运动分组和统计。服务在只读快照中合并包与当前可见记录，静态模块按需绘图。 |
+| 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。 |
+| 生理趋势 | `domain/hr_segments.py` 负责心率分段，`storage/trend.py` 管理可选派生表，`services/trend.py` 提供只读投影与显式维护。日任务在采集锁外更新派生值。`trend.js` 与 `trend-chart.js` 共用服务端提供的日历边界，绘制四个面板的日值、移动均值、有效天数与方向，联动选日。[数据契约](data-contract.md#生理趋势视图合同) · [维护步骤](operations.md#生理趋势派生表) |
+| 个人趋势对照 | 本机通过受控 Garmin 适配器整理逐日资料并生成历史统计包。`storage/personal_trend.py` 管理聚合包与当前指针，`services/personal_trend.py` 在同一只读快照中读取基准和可见观测。`domain/personal_trend.py` 计算日窗、运动背景、两组样本及覆盖原因。`personal-trend.js` 协调共用日期与详情，`trend-overview.js` 在已返回的比较结果间切换。[数据契约](data-contract.md#个人趋势对照合同) · [运行手册](operations.md#个人趋势对照管理) |
+| 甲功与同期观测 | 个人趋势服务通过 `storage/ledger.py` 有界读取独立的可选私有文件。`domain/thyroid.py` 校验检验记录，按所选窗口与标记窗口的可见日期匹配同期观测。`thyroid-panel.js` 在第五页按同一时间轴显示检验点和可穿戴设备趋势，复用个人趋势的选日交互。检验资料缺失或无效仅影响该面板。 |
 
 ## 存储和运行边界
 
@@ -68,7 +71,7 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 
 采集、模型及维护各有进程锁。逐夜和七日取证在一致快照内完成，外呼前释放事务，发布写事务内复核来源。维护只在复制配套快照期间持有采集和模型锁，核验、导出及保留在释放后进行。各写入口共用容量准入。[自动维护方案](plans/maintenance.md)
 
-私有配置、凭据、事实、报告和备份均在版本库之外。离线验收与影子恢复属于运维入口，开发清理只处理可重建产物。[运行手册](operations.md)
+私有配置、凭据、事实、报告、检验记录和备份均在版本库之外。甲功资料只经受保护的个人趋势查询返回白名单投影，独立于 Garmin 事实、历史统计包、模型输入和数据库备份包。离线验收与影子恢复属于运维入口，开发清理只处理可重建产物。[运行手册](operations.md)
 
 ## 资源预算与部署验收
 

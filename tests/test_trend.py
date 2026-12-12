@@ -1,6 +1,7 @@
 """Synthetic tests for the physiological trend domain, storage, service and API."""
 
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -299,9 +300,12 @@ def test_trend_api(settings):
     with TestClient(
         create_app(settings), base_url="http://localhost", client=("127.0.0.1", 80)
     ) as c:
+        zone = ZoneInfo(settings.timezone)
+        before = datetime.now(zone).date()
         response = c.get(f"/api/v1/trend?end={DAY.isoformat()}&days=1")
         assert response.status_code == 200
         payload = response.json()
+        assert before <= date.fromisoformat(payload["today"]) <= datetime.now(zone).date()
         assert payload["days"][0]["nonexercise_hr"] == 70.0
         assert payload["demo"] is False
         assert c.get("/api/v1/trend?days=0").status_code == 422

@@ -144,12 +144,13 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
     if not 1 <= days <= MAX_DAYS:
         raise ValueError("invalid_trend_window")
     zone = ZoneInfo(settings.timezone)
+    today = datetime.now(zone).date()
     with DashboardReader(settings.data_dir) as reader:
         if reader.connection is None:
             raise StorageReadError("trend_source_unavailable")
         if end is None:
             latest_night = reader.night_bounds()[1]
-            end = date.fromisoformat(latest_night) if latest_night else datetime.now(zone).date()
+            end = date.fromisoformat(latest_night) if latest_night else today
         start = visible_start(end - timedelta(days=days - 1), settings.dashboard_start_date)
         rows = (
             reader.summaries(start, end, MAX_DAYS, include_heart_rate=True) if start <= end else []
@@ -188,7 +189,6 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                     run_hr_seconds[row["date"]] = (
                         run_hr_seconds.get(row["date"], 0.0) + hr * seconds
                     )
-    today = datetime.now(zone).date()
     result = []
     day = start
     while day <= end:
@@ -247,6 +247,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
     return {
         "contract_version": "1",
         "timezone": settings.timezone,
+        "today": today.isoformat(),
         "generated_at": datetime.now(UTC).isoformat(),
         "data_as_of": data_as_of,
         "quality": [] if segments_state == "available" else ["trend_segments_not_initialized"],

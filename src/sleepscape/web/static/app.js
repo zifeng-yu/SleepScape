@@ -1050,7 +1050,7 @@ async function loadTrend(generation) {
         return;
     }
     if (generation !== state.generation) return;
-    content.replaceChildren(trendView(data));
+    content.replaceChildren(trendView(data, state.abort.signal));
 }
 function renderHistory(items, review, start, completePage) {
     const controls = el("div", "history-controls"),
