@@ -359,8 +359,31 @@ static void test_queue_old_boot_and_device_are_preserved(void) {
     assert(q.segment_count == 2 && sc_queue_peek(&q, 0, &item));
     assert(!strcmp(item.source.boot_id, "synthetic-boot"));
     assert(!strcmp(item.source.device_id, "synthetic-device"));
+    sc_queue_item_t rows[2]; bool mismatch;
+    assert(sc_queue_peek_batch(&q, next.device_id, rows, 2, &mismatch) == 0 && mismatch);
+    assert(sc_queue_peek_batch(&q, source.device_id, rows, 1, &mismatch) == 1 && !mismatch);
+    assert(sc_queue_peek_batch(&q, source.device_id, rows, 2, &mismatch) == 1 && mismatch);
+    assert(rows[0].queue_id == old && q.queued_records == 2);
     assert(sc_queue_ack(&q, old) && sc_queue_peek(&q, 0, &item));
     assert(item.queue_id == newer && !strcmp(item.source.device_id, "new-device")); cleanup();
+}
+static void test_queue_batch_stops_at_status_and_profile_change(void) {
+    setup(); sc_queue_t q; sc_queue_item_t rows[4]; bool mismatch;
+    assert(sc_queue_open(&q, prefix, &source, 8192));
+    append_minute(&q, 1);
+    sc_status_t status = {.seq=1}; uint8_t data[SC_STATUS_BYTES];
+    assert(sc_status_encode(&status, data, sizeof(data)) == sizeof(data));
+    assert(sc_queue_append(&q, SC_RECORD_STATUS, data, sizeof(data), NULL));
+    uint64_t last = append_minute(&q, 2);
+    sc_source_t next = source; strcpy(next.measurement_profile_id, "test:profile");
+    assert(sc_queue_open(&q, prefix, &next, 8192));
+    append_minute(&q, 3);
+    assert(sc_queue_peek_batch(&q, source.device_id, rows, 4, &mismatch) == 2 && !mismatch);
+    assert(rows[1].type == SC_RECORD_STATUS && q.queued_records == 4);
+    assert(sc_queue_ack(&q, rows[0].queue_id) && sc_queue_ack(&q, rows[1].queue_id));
+    assert(sc_queue_peek_batch(&q, source.device_id, rows, 4, &mismatch) == 1 && !mismatch);
+    assert(rows[0].queue_id == last && q.queued_records == 2);
+    cleanup();
 }
 static void test_queue_partial_tail_is_not_valid_data(void) {
     setup(); sc_queue_t q; sc_queue_item_t item;
@@ -490,6 +513,7 @@ int main(void) {
     RUN(test_queue_recovery_and_exact_ack);
     RUN(test_queue_directory_io_error_preserves_existing_segments);
     RUN(test_queue_old_boot_and_device_are_preserved);
+    RUN(test_queue_batch_stops_at_status_and_profile_change);
     RUN(test_queue_partial_tail_is_not_valid_data);
     RUN(test_queue_crc_corruption_fails_closed);
     RUN(test_queue_metadata_redundancy_and_damage);

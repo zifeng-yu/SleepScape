@@ -17,10 +17,10 @@ from sleepscape.models.base import ERROR_CODES as MODEL_ERROR_CODES
 from sleepscape.models.base import TRANSPORT_NORMALIZATIONS
 from sleepscape.storage.repository import secure_database_files
 from sleepscape.storage.schema import (
+    check_exact_ddl,
     check_optional_ddl,
     cursor_dicts,
     fact_database,
-    schema_objects,
 )
 from sleepscape.storage.usage import CapacityError, is_disk_full, require_capacity
 
@@ -123,10 +123,9 @@ for _op in ("update", "delete"):
 
 
 def revisions_available(c):
-    objects = schema_objects(c, _REVISION_DDL)
-    if objects and objects != _REVISION_DDL:
-        _fail("sleep_analysis_schema_invalid")
-    return bool(objects)
+    return check_exact_ddl(
+        c, _REVISION_DDL, SleepAnalysisStorageError("sleep_analysis_schema_invalid")
+    )
 
 
 class SleepAnalysisStorageError(Exception):

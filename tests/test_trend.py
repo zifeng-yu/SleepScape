@@ -1,5 +1,7 @@
 """Synthetic tests for the physiological trend domain, storage, service and API."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -7,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
-from sleepscape.config import Settings
 from sleepscape.domain.hr_segments import daily_segments
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
 from sleepscape.services.trend import backfill_trend, prepare_trend, trend_view, update_trend
@@ -16,13 +17,6 @@ from sleepscape.storage.repository import Repository
 
 DAY = date(2026, 2, 1)
 AT = "2026-02-02T01:00:00Z"
-
-
-@pytest.fixture
-def settings(tmp_path):
-    return Settings(
-        _env_file=None, data_dir=tmp_path / "data", dashboard_start_date=date(2026, 1, 1)
-    )
 
 
 def row(kind, day, data, key=None, timestamp=None):
@@ -150,14 +144,14 @@ def test_domain_partition_and_average():
     assert result["nonexercise_avg"] == 70
 
 
-def test_prepare_update_and_view(settings):
-    with Repository(settings.data_dir) as repository:
+def test_prepare_update_and_view(dashboard_settings):
+    with Repository(dashboard_settings.data_dir) as repository:
         seed(repository)
-    assert prepare_trend(settings)["backup_verified"]
-    assert prepare_trend(settings)["status"] == "already_initialized"
-    result = update_trend(settings, [DAY])
+    assert prepare_trend(dashboard_settings)["backup_verified"]
+    assert prepare_trend(dashboard_settings)["status"] == "already_initialized"
+    result = update_trend(dashboard_settings, [DAY])
     assert result["updated"] == 1
-    view = trend_view(settings, end=DAY, days=1)
+    view = trend_view(dashboard_settings, end=DAY, days=1)
     day = view["days"][0]
     assert day["date"] == DAY.isoformat()
     assert day["nonexercise_hr"] == 70.0
@@ -180,9 +174,9 @@ def test_prepare_update_and_view(settings):
     assert "非因果" in view["disclaimer"]
 
 
-def test_morning_resting_hr_and_incomplete_heart_rate_refresh(settings):
+def test_morning_resting_hr_and_incomplete_heart_rate_refresh(dashboard_settings):
     iso = DAY.isoformat()
-    with Repository(settings.data_dir) as repository:
+    with Repository(dashboard_settings.data_dir) as repository:
         seed(repository)
         run = repository.start_run({})
         save(repository, run, "daily_summaries", [], iso)
@@ -204,17 +198,17 @@ def test_morning_resting_hr_and_incomplete_heart_rate_refresh(settings):
             [row("daily_summary_legacy", iso, {"body_battery_at_wake": 75})],
             iso,
         )
-    prepare_trend(settings)
-    update_trend(settings, [DAY])
-    day = trend_view(settings, end=DAY, days=1)["days"][0]
+    prepare_trend(dashboard_settings)
+    update_trend(dashboard_settings, [DAY])
+    day = trend_view(dashboard_settings, end=DAY, days=1)["days"][0]
     assert day["training_load"] == 85
     assert day["resting_hr"] == 54
     assert day["nonexercise_hr"] is None and day["nonexercise_n"] is None
 
 
-def test_midnight_and_minimum_are_not_previous_day_observations(settings):
+def test_midnight_and_minimum_are_not_previous_day_observations(dashboard_settings):
     iso = DAY.isoformat()
-    with Repository(settings.data_dir) as repository:
+    with Repository(dashboard_settings.data_dir) as repository:
         run = repository.start_run({})
         save(
             repository,
@@ -236,12 +230,12 @@ def test_midnight_and_minimum_are_not_previous_day_observations(settings):
             [row("daily_summary_legacy", iso, {"body_battery_at_wake": 75})],
             iso,
         )
-    prepare_trend(settings)
-    update_trend(settings, [DAY])
-    day = trend_view(settings, end=DAY, days=1)["days"][0]
+    prepare_trend(dashboard_settings)
+    update_trend(dashboard_settings, [DAY])
+    day = trend_view(dashboard_settings, end=DAY, days=1)["days"][0]
     assert (day["nonexercise_hr"], day["nonexercise_n"]) == (68, 1)
     assert day["training_load"] is None and day["run_km"] is None
-    with Repository(settings.data_dir) as repository:
+    with Repository(dashboard_settings.data_dir) as repository:
         save(
             repository,
             run,
@@ -249,20 +243,20 @@ def test_midnight_and_minimum_are_not_previous_day_observations(settings):
             [row("daily_summary", iso, {"resting_heart_rate_or_minimum": 45})],
             iso,
         )
-    assert trend_view(settings, end=DAY, days=1)["days"][0]["resting_hr"] is None
+    assert trend_view(dashboard_settings, end=DAY, days=1)["days"][0]["resting_hr"] is None
 
 
-def test_display_start_clamp_and_unknown_load(settings):
-    with Repository(settings.data_dir) as repository:
+def test_display_start_clamp_and_unknown_load(dashboard_settings):
+    with Repository(dashboard_settings.data_dir) as repository:
         seed(repository)
-    prepare_trend(settings)
-    update_trend(settings, [DAY])
-    settings.dashboard_start_date = DAY
-    view = trend_view(settings, end=DAY, days=10)
+    prepare_trend(dashboard_settings)
+    update_trend(dashboard_settings, [DAY])
+    dashboard_settings.dashboard_start_date = DAY
+    view = trend_view(dashboard_settings, end=DAY, days=10)
     assert view["window"]["start"] == DAY.isoformat()
     assert view["window"]["days"] == 1
-    settings.dashboard_start_date = None
-    unclamped = trend_view(settings, end=DAY, days=2)
+    dashboard_settings.dashboard_start_date = None
+    unclamped = trend_view(dashboard_settings, end=DAY, days=2)
     prior = unclamped["days"][0]
     assert prior["date"] == (DAY - timedelta(days=1)).isoformat()
     assert prior["training_load"] is None
@@ -270,37 +264,68 @@ def test_display_start_clamp_and_unknown_load(settings):
     assert unclamped["days"][1]["training_load"] == 85
 
 
-def test_backfill_and_not_initialized(settings):
-    with Repository(settings.data_dir) as repository:
+def test_backfill_and_not_initialized(dashboard_settings):
+    with Repository(dashboard_settings.data_dir) as repository:
         seed(repository)
-    assert update_trend(settings, [DAY])["status"] == "not_initialized"
-    view = trend_view(settings, end=DAY, days=1)
+    assert update_trend(dashboard_settings, [DAY])["status"] == "not_initialized"
+    view = trend_view(dashboard_settings, end=DAY, days=1)
     assert view["segments_state"] == "not_initialized"
     assert view["days"][0]["nonexercise_hr"] is None
-    prepare_trend(settings)
-    result = backfill_trend(settings, DAY, DAY)
+    prepare_trend(dashboard_settings)
+    result = backfill_trend(dashboard_settings, DAY, DAY)
     assert result["updated"] == 1
     with pytest.raises(ValueError):
-        backfill_trend(settings, DAY, DAY + timedelta(days=131))
+        backfill_trend(dashboard_settings, DAY, DAY + timedelta(days=131))
 
 
-def test_storage_rejects_invalid_partition(settings):
-    prepare_trend(settings)
+def test_storage_rejects_invalid_partition(dashboard_settings):
+    prepare_trend(dashboard_settings)
     segments = daily_segments([(0, 70)], [], [])
     segments["nonexercise_n"] += 1
     with pytest.raises(trend_storage.TrendStorageError):
-        trend_storage.save(settings.data_dir, DAY, segments, "0" * 64)
+        trend_storage.save(dashboard_settings.data_dir, DAY, segments, "0" * 64)
 
 
-def test_trend_api(settings):
-    with Repository(settings.data_dir) as repository:
+def test_segment_writer_requires_existing_database_and_exact_schema(dashboard_settings):
+    directory = dashboard_settings.data_dir
+    with pytest.raises(trend_storage.TrendStorageError, match="trend_database_unavailable"):
+        trend_storage.migrate(directory)
+    assert not directory.exists()
+    with Repository(directory):
+        pass
+    path = directory / "sleepscape.sqlite3"
+    altered = trend_storage.SCHEMA.replace("date TEXT", "date  TEXT")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(altered)
+        with pytest.raises(trend_storage.TrendStorageError, match="trend_schema_invalid"):
+            trend_storage.migrate(directory)
+        assert db.execute(
+            "SELECT sql FROM sqlite_master WHERE name='daily_hr_segments'"
+        ).fetchone() == (altered,)
+
+
+@pytest.mark.parametrize("trigger_first", [True, False])
+@pytest.mark.parametrize("trigger_name", ["daily_hr_segments", "DAILY_HR_SEGMENTS"])
+def test_segment_schema_rejects_same_named_trigger(trigger_first, trigger_name):
+    trigger = f"CREATE TRIGGER {trigger_name} AFTER INSERT ON other BEGIN SELECT 1; END"
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE other(id INTEGER)")
+        statements = (trigger, trend_storage.SCHEMA)
+        for sql in statements if trigger_first else reversed(statements):
+            db.execute(sql)
+        with pytest.raises(trend_storage.TrendStorageError, match="trend_schema_invalid"):
+            trend_storage.available(db)
+
+
+def test_trend_api(dashboard_settings):
+    with Repository(dashboard_settings.data_dir) as repository:
         seed(repository)
-    prepare_trend(settings)
-    update_trend(settings, [DAY])
+    prepare_trend(dashboard_settings)
+    update_trend(dashboard_settings, [DAY])
     with TestClient(
-        create_app(settings), base_url="http://localhost", client=("127.0.0.1", 80)
+        create_app(dashboard_settings), base_url="http://localhost", client=("127.0.0.1", 80)
     ) as c:
-        zone = ZoneInfo(settings.timezone)
+        zone = ZoneInfo(dashboard_settings.timezone)
         before = datetime.now(zone).date()
         response = c.get(f"/api/v1/trend?end={DAY.isoformat()}&days=1")
         assert response.status_code == 200
@@ -312,18 +337,18 @@ def test_trend_api(settings):
         assert c.get("/api/v1/trend?days=132").status_code == 422
 
 
-def test_refresh_repairs_older_stale_and_missing_segments_after_retry(settings):
+def test_refresh_repairs_older_stale_and_missing_segments_after_retry(dashboard_settings):
     from sleepscape.services.trend import refresh_daily_trend
 
-    prepare_trend(settings)
+    prepare_trend(dashboard_settings)
     trend_storage.save(
-        settings.data_dir,
+        dashboard_settings.data_dir,
         DAY,
         daily_segments([(0, 60)], [], []),
         "0" * 64,
         snapshot_at=datetime(2026, 2, 1, 1, tzinfo=UTC),
     )
-    with Repository(settings.data_dir) as repository:
+    with Repository(dashboard_settings.data_dir) as repository:
         run = repository.start_run({})
         for day in (DAY, DAY + timedelta(days=1)):
             iso = day.isoformat()
@@ -339,10 +364,10 @@ def test_refresh_repairs_older_stale_and_missing_segments_after_retry(settings):
                 fetched_at="2026-02-03T01:00:00Z",
             )
         retry = repository.start_run({})
-    result = refresh_daily_trend(settings, retry, DAY + timedelta(days=10))
+    result = refresh_daily_trend(dashboard_settings, retry, DAY + timedelta(days=10))
     assert result == {"status": "updated", "updated": 2, "missing_samples": []}
-    assert refresh_daily_trend(settings, retry, DAY + timedelta(days=10))["updated"] == 0
+    assert refresh_daily_trend(dashboard_settings, retry, DAY + timedelta(days=10))["updated"] == 0
     assert all(
         day["nonexercise_hr"] == 80
-        for day in trend_view(settings, end=DAY + timedelta(days=1), days=2)["days"]
+        for day in trend_view(dashboard_settings, end=DAY + timedelta(days=1), days=2)["days"]
     )

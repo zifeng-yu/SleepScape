@@ -1,7 +1,7 @@
 /* Compact, aligned date tracks. Window statistics and eligibility come from the API. */
 import { add, button, el, svgEl } from "./dom.js";
 import { numericText } from "./format.js";
-import { axisLabel, range } from "./trend-chart.js";
+import { axisLabel, observeChart, range, selectDayByKey } from "./trend-chart.js";
 
 const fmt = (value) => numericText(value, 1);
 const short = (date) => date.slice(5).replace("-", "/");
@@ -160,10 +160,7 @@ export function trendOverview(data, metrics, select, signal) {
         });
         svg.addEventListener("keydown", e => {
             const i = days.findIndex(day => day.date === selected.date);
-            const next = {ArrowLeft:i-1, ArrowRight:i+1, Home:0, End:days.length-1}[e.key];
-            if (next === undefined) return;
-            e.preventDefault();
-            select(days[Math.max(0, Math.min(days.length-1,next))].date);
+            selectDayByKey(e, i, days.length, index => select(days[index].date));
         });
         return {key, change, daily, counts, svg};
     });
@@ -223,14 +220,12 @@ export function trendOverview(data, metrics, select, signal) {
     }
     filter.addEventListener("change", () => show(eventMode));
     show(false);
-    const observer = new ResizeObserver(() => {
+    observeChart(tracks, signal, () => {
         const next = tracks.clientWidth;
         if (next > LEFT + RIGHT && next !== width) {
             width = next;
             draw();
         }
     });
-    observer.observe(tracks);
-    signal.addEventListener("abort", () => observer.disconnect(), {once:true});
     return {section,inspect};
 }

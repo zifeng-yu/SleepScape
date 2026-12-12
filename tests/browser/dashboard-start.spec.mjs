@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
-
-const NIGHT = "2026-11-09";
+import { checkDemo, NIGHT } from "./demo.mjs";
 
 test.beforeEach(checkDemo);
 

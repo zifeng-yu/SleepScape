@@ -9,7 +9,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import requests
 
 from sleepscape.config import Settings
 from sleepscape.domain.analysis_readiness import evaluate_readiness
@@ -21,13 +20,8 @@ from sleepscape.storage.repository import Repository
 
 
 @pytest.fixture
-def settings(isolated_workspace, monkeypatch):
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Readiness backup tests must not access a network")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
-    value = Settings(_env_file=None, data_dir=isolated_workspace / "data")
+def settings(offline_workspace):
+    value = Settings(_env_file=None, data_dir=offline_workspace / "data")
     with Repository(value.data_dir):
         pass
     analysis.migrate_analysis(value.data_dir)

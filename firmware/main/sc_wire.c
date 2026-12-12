@@ -175,18 +175,6 @@ static cJSON *status(writer_t *w, const sc_queue_item_t *row) {
     quality(w, o, 0, truncated);
     return o;
 }
-static bool identifier(const char *s, size_t capacity) {
-    size_t n = strnlen(s, capacity);
-    if (!n || n >= capacity || n > 64) return false;
-    for (size_t i = 0; i < n; ++i)
-        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
-              (s[i] >= '0' && s[i] <= '9') || strchr("_.:-", s[i]))) return false;
-    return true;
-}
-static bool same_source(const sc_source_t *a, const sc_source_t *b) {
-    return !strcmp(a->device_id, b->device_id) && !strcmp(a->boot_id, b->boot_id) &&
-           !strcmp(a->measurement_profile_id, b->measurement_profile_id);
-}
 static bool identity(const sc_queue_item_t *row, uint64_t *seq) {
     switch (row->type) {
     case SC_RECORD_MINUTE: { sc_minute_t m;
@@ -208,17 +196,14 @@ static bool identity(const sc_queue_item_t *row, uint64_t *seq) {
 static bool valid_batch(const sc_queue_item_t *rows, size_t count) {
     if (!rows || !count || count > SC_WIRE_MAX_ITEMS) return false;
     unsigned statuses = 0;
+    uint64_t sequences[SC_WIRE_MAX_ITEMS];
     for (size_t i = 0; i < count; ++i) {
-        const sc_source_t *s = &rows[i].source; uint64_t seq;
-        if (!identifier(s->device_id, sizeof(s->device_id)) ||
-            !identifier(s->boot_id, sizeof(s->boot_id)) ||
-            !identifier(s->measurement_profile_id, sizeof(s->measurement_profile_id)) ||
-            !same_source(s, &rows[0].source) || !identity(&rows[i], &seq)) return false;
+        const sc_source_t *s = &rows[i].source;
+        if (!sc_source_valid(s) || (i && !sc_source_equal(s, &rows[0].source)) ||
+            !identity(&rows[i], &sequences[i])) return false;
         if (rows[i].type == SC_RECORD_STATUS && ++statuses > 1) return false;
-        for (size_t j = 0; j < i; ++j) {
-            uint64_t prior;
-            if (!identity(&rows[j], &prior) || (rows[j].type == rows[i].type && prior == seq)) return false;
-        }
+        for (size_t j = 0; j < i; ++j)
+            if (rows[j].type == rows[i].type && sequences[j] == sequences[i]) return false;
     }
     return true;
 }

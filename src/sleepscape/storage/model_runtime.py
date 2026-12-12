@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import fcntl
-import os
 import re
-import stat
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,7 +11,13 @@ from zoneinfo import ZoneInfo
 
 from sleepscape.models.audit import safe_usage
 from sleepscape.models.base import ERROR_CODES, ModelError
-from sleepscape.storage.ledger import ledger_time, private_directory, read_ledger, write_ledger
+from sleepscape.storage.ledger import (
+    ledger_lock,
+    ledger_time,
+    private_directory,
+    read_ledger,
+    write_ledger,
+)
 from sleepscape.storage.usage import CapacityError, require_capacity
 
 DAILY_LIMIT = 30
@@ -47,13 +50,6 @@ def instant(now: datetime) -> str:
     if now.tzinfo is None:
         raise ModelError("model_state_unavailable")
     return now.astimezone(UTC).isoformat()
-
-
-def _directory(path, *, create=False):
-    try:
-        return private_directory(path, create=create)
-    except ValueError:
-        raise ModelError("model_state_unavailable") from None
 
 
 def _validate(value: object) -> dict:
@@ -123,11 +119,9 @@ def read_state(data_dir: Path) -> dict:
     """GET-safe: no mkdir, chmod, repair, credential read, or network."""
     try:
         empty = {"schema_version": 1, "attempts": []}
-        if not _directory(data_dir):
+        if not private_directory(data_dir):
             return empty
         return _validate(read_ledger(data_dir / STATE_FILE, MAX_STATE_BYTES, missing=empty))
-    except ModelError:
-        raise
     except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
         raise ModelError("model_state_unavailable") from None
 
@@ -143,10 +137,8 @@ def budget(state: dict, now: datetime) -> dict:
 def _write(data_dir: Path, state: dict) -> None:
     try:
         _validate(state)
-        _directory(data_dir)
+        private_directory(data_dir)
         write_ledger(data_dir / STATE_FILE, state, MAX_STATE_BYTES)
-    except ModelError:
-        raise
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):
         raise ModelError("model_state_unavailable") from None
 
@@ -229,26 +221,13 @@ class RuntimeSession:
 @contextmanager
 def session(data_dir: Path):
     """Single model caller across processes; no Garmin or database lock is held."""
-    descriptor = None
     try:
-        _directory(data_dir, create=True)
-        descriptor = os.open(
-            data_dir / LOCK_FILE,
-            os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-        )
-        info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ModelError("model_state_unavailable")
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ModelError("model_busy") from None
-        yield RuntimeSession(data_dir)
-    except ModelError:
-        raise
+        with ledger_lock(
+            data_dir,
+            LOCK_FILE,
+            busy=ModelError("model_busy"),
+            unavailable=ModelError("model_state_unavailable"),
+        ):
+            yield RuntimeSession(data_dir)
     except OSError:
         raise ModelError("model_state_unavailable") from None
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)

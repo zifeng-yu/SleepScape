@@ -1,6 +1,6 @@
 /* Read-only daily collection metadata. Unknown fields and raw errors never render. */
 import { add, el, factList, taskPanel } from "./dom.js";
-import { createTimeFormatter, validDate, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
+import { shanghaiTime as time, validTaskDate as day, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
 
 const STATES = {
     not_run: "尚未运行",
@@ -47,13 +47,11 @@ const OBSERVATIONS = {
     not_collected: "尚未采集",
     unknown: "睡眠记录状态未确认",
 };
-const day = (value) => typeof value === "string" && /^20\d\d-/.test(value) && validDate(value);
 
 const facts = (rows) => factList(rows, "analysis-facts daily-facts");
 
 function dailyStatusPanel(payload) {
     const data = object(payload), panel = taskPanel("daily", "每日采集编排");
-    const time = createTimeFormatter("Asia/Shanghai");
     if (!["available", "not_run", "unavailable"].includes(data.state)) {
         panel.append(el("p", "analysis-note", "暂无每日任务信息，其他已保存数据仍可查看。"));
         return panel;

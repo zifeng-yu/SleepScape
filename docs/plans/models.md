@@ -23,7 +23,7 @@
 
 ## 配置合同
 
-现有Settings已读取：`SLEEPSCAPE_LLM_ENABLED=false`、独立`SLEEPSCAPE_LLM_AUTOMATIC_ENABLED=false`、`SLEEPSCAPE_LLM_MODEL_REF=sleep_analyst`、`SLEEPSCAPE_LLM_BASE_URL`或互斥的`SLEEPSCAPE_LLM_ENDPOINT`、`SLEEPSCAPE_LLM_KEY_FILE=.secrets/sleep-llm-key`、`SLEEPSCAPE_LLM_CONFIG_FILE=configs/models.toml`。`.env.example`仅列空地址与非敏感默认值。
+模型连接、自动逐夜解读和七日复盘的开关独立配置。变量及默认值见[配置与凭据](../operations.md#配置与凭据)，地址和密钥的设置见[连接核验](../operations.md#模型配置与连接核验)。
 
 同名Settings配置优先级为显式进程环境 > 私有`.env` > Settings默认；模型引用再从TOML读取provider、模型ID及受限参数，不另建环境解析器。models.sleep_analyst.response_mode当前显式设为json_object；省略时默认json_schema，仅允许这两个值，未知值报model_configuration_invalid。schema_profile仅允许aliyun-compatible-1或native，当前保留前者、省略时为后者；两种模式均校验其合法性，仅json_schema执行投影。模式与profile均参与配置指纹，更改后不能继承旧连接状态或混用生成中的配置。默认TOML在仓库缺席时可使用wheel内的打包副本，自定义配置缺失则报错。Key只读私有文件，不放TOML、命令行参数、Git或前端；要求父目录700、文件600、当前用户所有、普通文件且不经符号链接，大小不超过4KiB。适配器才读取正文；状态查询只核对文件元数据。允许文件末尾一个换行，拒绝正文内换行、空白和控制字符。
 
@@ -45,7 +45,7 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 响应内容先严格解析一次。原本为对象时直接校验；仅允许两类互斥的单层处理：根字符串再严格解析一次且结果必须为对象；或根数组长度恰为一、唯一元素本身为对象时取出该对象。解包后按原始 Schema 验证回答，传输层继续拦截凭据回显。解析拒绝重复键和非有限数值；不剥Markdown、不猜补字段，不接受空/多元素/嵌套数组、字符串包数组、数组包字符串或多层字符串，不组合或递归处理。
 
-发布元数据可用 `transport_normalization` 记录上述两种解包方式。未解包使用 `none`，既有记录可缺省该键。原包装及失败回答不进入这份元数据。
+未解包时，适配器结果中的 `transport_normalization` 为 `none`。逐夜发布元数据仅在实际解包时保存该字段，见[发布合同](../data-contract.md#状态发布与持久化)。
 
 在显式json_schema模式下，aliyun-compatible-1仅在HTTP请求的response_format.json_schema.schema中移除uniqueItems、contains、minContains、maxContains、additionalItems、multipleOf、patternProperties、propertyNames。转换按Schema位置递归；properties/$defs等映射中的业务字段名保留，const/default/enum/examples内的实例值不改动，不删除名称恰与关键字相同的业务字段。native原样深拷贝；移除后若产生悬空$ref，外呼前拒绝为capability_unavailable，不发出失效引用。
 
@@ -58,13 +58,11 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 ## 合成检查、持久预算与使用范围
 
-`model-status`、doctor、页面GET只读配置/已存状态，不读Key正文、不联网、不创建或修复运行文件。`model-check`必须显式带`--live`才进入检查；缺配置、关闭、预算耗尽或正在调用时不外呼。每次检查最多发一个合成请求，要求返回随机nonce和固定JSON值，不查询数据库或发送健康数据。命令与私有配置操作只维护在[运行手册](../operations.md)。
+状态查询不读取 Key 正文或修复运行文件。显式合成探针要求返回随机 nonce 和固定 JSON 值，不查询数据库或发送健康数据。缺配置、关闭、预算耗尽或正在调用时不外呼。[操作与排查](../operations.md#模型配置与连接核验)
 
 `data_dir/model-runtime.json`保存私有运行账本，按`Asia/Shanghai`自然日最多预留30次，失败、超时和进程中断均占用已预留次数，进程重启不清零。请求前在独立锁内原子写入占位，成功/失败后写回白名单状态、usage与耗时；账本仅存元数据。逐夜与复盘另存[私有诊断日志](../data-contract.md#私有模型请求与响应日志)。新增占位时将元数据裁剪至最近30个上海日期（含当天），上限1024条、1MiB；正常30×30最多900条，其余为此前明确授权批测记录保留有界余量。只读查询不执行清理，备份/恢复及导出同步接受模型账本1MiB，其他运行元数据保持原边界。状态文件损坏或权限不安全时阻止新调用，不按空账本重置预算。共享账本还强制遵守最近请求的Retry-After截止，后续sleep-analyze、daily-run或model-check不能提前绕过。逐夜与复盘共用此账本，报告表关联长期尝试和成功报告的模型元数据。逐夜累计上限与执行状态见[睡眠分析合同](../data-contract.md#睡眠分析合同)。
 
 已确认当前账户为Token Plan团队版。[官方使用规范](https://help.aliyun.com/zh/model-studio/token-plan-permissions-and-usage)限定交互式编程/Agent工具使用，不允许自动化脚本、自定义应用后端或非交互批量调用；团队版没有该范围的豁免。上述为此前查阅的公开范围，不等同对用户具体账户权益的核实。用户已明确确认现有URL/Key用于本机测试和云端每日09:00自动调用，本轮按该配置实施，不设置套餐类型推断阻塞、不静默切换入口；连接成功与供应商许可仍是不同事实。
-
-用户显式指定新 Prompt 重读某晚时，调用也进入上述共享预算。当前报告在新候选通过发布核对后切换，具体操作与核验见[运行手册](../operations.md)和[核验报告](../verification.md)。
 
 ## 验收
 
@@ -72,4 +70,4 @@ URL必须HTTPS；拒绝用户名密码、查询串、片段、空host。`base_ur
 
 当前合同的云端发布见[定时报告核验](../verification.md#定时报告自然发布2026-12-02)。历史报告的逐句核对见[11 月 25 日验收](../verification.md#已发布报告全量核对2026-11-25)。
 
-参考项目审计只能去掉Key/URL，不能自动去掉健康数据。SleepScape必须先由领域层构造最小输入；完整输入/报告只在私有库内留痕。价格取实际服务配置或账单，未知时费用显示未知，不能将token估计写成已知人民币费用。
+领域层先构造最小输入，公开审计只保留白名单元数据。报告证据和[请求诊断日志](../data-contract.md#私有模型请求与响应日志)分别按私有存储合同保留。价格取实际服务配置或账单，未知时费用显示未知。

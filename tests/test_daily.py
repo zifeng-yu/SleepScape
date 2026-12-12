@@ -1,16 +1,14 @@
 """Daily collection is synthetic, bounded and explicit; never use real keys or endpoints."""
 
 import json
-import os
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-import requests
-from test_sync import covered
+from collection_samples import covered
+from collection_samples import settings as settings
 
 from sleepscape.adapters.garmin import GarminError
-from sleepscape.config import Settings
 from sleepscape.domain.calendar import dates
 from sleepscape.domain.daily import schedule
 from sleepscape.domain.models import FetchResult
@@ -31,30 +29,6 @@ from sleepscape.storage.repository import Repository
 
 NOW = datetime(2026, 3, 1, 1, tzinfo=UTC)
 DAY = date(2026, 3, 1)
-
-
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch):
-    for name in tuple(os.environ):
-        if name.startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("No network, model calls or credentials in synthetic daily tests")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
-    monkeypatch.setattr("sleepscape.services.collection.GarminGateway", forbidden)
-
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return Settings(
-        _env_file=None,
-        data_dir=tmp_path.resolve() / "data",
-        garmin_key_file=tmp_path / "unused-key",
-        garmin_token_cache=tmp_path / "unused-token",
-    )
 
 
 class Gateway:

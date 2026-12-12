@@ -128,12 +128,21 @@ int main(void) {
     sc_usb_transfer_clear(&tx);
     assert(sc_queue_open(&queue, prefix, &now, 1024 * 1024));
     assert(queue.queued_records == 1);
-    assert(sc_usb_prepare(&tx, &queue, "wrong-device"));
-    assert(queue.queued_records == 1);
+    sc_source_t other = now; strcpy(other.device_id, "other-device");
+    assert(sc_queue_open(&queue, prefix, &other, 1024 * 1024));
+    append_minute(&queue, 1);
+    /* USB delivers the safe prefix before reporting a new device at the head. */
     assert(!sc_usb_prepare(&tx, &queue, now.device_id));
+    assert(tx.count == 1 && queue.queued_records == 2);
     ack = acknowledgement(&tx);
     assert(!sc_usb_acknowledge(&tx, &queue, tx.batch_id, ack)); cJSON_Delete(ack);
-    assert(!sc_usb_prepare(&tx, &queue, now.device_id)); assert(!tx.line);
+    error = sc_usb_prepare(&tx, &queue, now.device_id);
+    assert(error && !strcmp(error, "queued_device_identity_mismatch"));
+    assert(!tx.line && queue.queued_records == 1);
+    assert(!sc_usb_prepare(&tx, &queue, other.device_id));
+    ack = acknowledgement(&tx);
+    assert(!sc_usb_acknowledge(&tx, &queue, tx.batch_id, ack)); cJSON_Delete(ack);
+    assert(!sc_usb_prepare(&tx, &queue, other.device_id)); assert(!tx.line);
     sc_usb_transfer_clear(&tx); free(first); free(second); remove_directory(dir);
     puts("USB transport: parser bounds, batch limit, retransmit, exact ACK, ACK retry, boot grouping and durable replay passed");
     return 0;

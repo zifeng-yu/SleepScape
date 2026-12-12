@@ -19,7 +19,9 @@ format:
 
 browser-install:
 	npm ci --ignore-scripts --no-audit --no-fund
+ifneq ($(PLAYWRIGHT_CHANNEL),chrome)
 	PLAYWRIGHT_BROWSERS_PATH=.browser-cache npx playwright install chromium
+endif
 
 browser-check:
 	PLAYWRIGHT_BROWSERS_PATH=.browser-cache npm run test:browser

@@ -1,14 +1,17 @@
 """Private maintenance inventory and mutex. Reads never repair files or create directories."""
 
-import fcntl
-import os
 import re
-import stat
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from sleepscape.storage.ledger import lock_busy, private_directory, read_ledger, write_ledger
+from sleepscape.storage.ledger import (
+    ledger_lock,
+    lock_busy,
+    private_directory,
+    read_ledger,
+    write_ledger,
+)
 
 STATE_FILE = "maintenance-state.json"
 LOCK_FILE = ".maintenance.lock"
@@ -274,23 +277,16 @@ def write_state(data_dir, state):
 
 @contextmanager
 def maintenance_lock(data_dir):
-    fd = None
     try:
-        directory(data_dir, create=True)
-        fd = os.open(Path(data_dir) / LOCK_FILE, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ValueError
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise MaintenanceError("maintenance_already_running") from None
-        yield
+        with ledger_lock(
+            data_dir,
+            LOCK_FILE,
+            busy=MaintenanceError("maintenance_already_running"),
+            unavailable=MaintenanceError("maintenance_state_unavailable"),
+        ):
+            yield
     except (OSError, ValueError):
         raise MaintenanceError("maintenance_state_unavailable") from None
-    finally:
-        if fd is not None:
-            os.close(fd)
 
 
 def is_running(data_dir):

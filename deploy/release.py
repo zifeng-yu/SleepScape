@@ -100,7 +100,8 @@ def adopt(revision):
         metadata.rename(APP / ".git")
 
 
-def preflight(env):
+def run_as_service(env, code):
+    """Run the selected interpreter with private file permissions, even during installation."""
     run(
         "runuser",
         "-u",
@@ -110,8 +111,14 @@ def preflight(env):
         "PYTHONDONTWRITEBYTECODE=1",
         env / "bin/python",
         "-c",
-        "import os; os.umask(0o077); from sleepscape.app import create_app; "
-        "from sleepscape.cli import main; create_app()",
+        "import os; os.umask(0o077); " + code,
+    )
+
+
+def preflight(env):
+    run_as_service(
+        env,
+        "from sleepscape.app import create_app; from sleepscape.cli import main; create_app()",
     )
 
 
@@ -241,17 +248,9 @@ def healthy():
 
 
 def save_backup():
-    # The child restores the private umask before creating any runtime evidence.
-    run(
-        "runuser",
-        "-u",
-        "sleepscape",
-        "--",
-        "env",
-        "PYTHONDONTWRITEBYTECODE=1",
-        APP / ".venv/bin/python",
-        "-c",
-        "import os; os.umask(0o077); from pathlib import Path; "
+    run_as_service(
+        APP / ".venv",
+        "from pathlib import Path; "
         "from sleepscape.config import Settings; "
         "from sleepscape.services.backup import create_backup, check_restore; "
         "s=Settings(); b=create_backup(s); "
@@ -262,14 +261,8 @@ def save_backup():
 
 def check_database_compatibility(env):
     """A code rollback must be able to read all facts and audits retained since deployment."""
-    run(
-        "runuser",
-        "-u",
-        "sleepscape",
-        "--",
-        env / "bin/python",
-        "-B",
-        "-c",
+    run_as_service(
+        env,
         "from pathlib import Path; "
         "from sleepscape.services.backup import _readonly, _validate; "
         "db=_readonly(Path('data/sleepscape.sqlite3')); "

@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
-
-const NIGHT = "/sleep?view=night&date=2026-11-09";
+import { checkDemo, openNight } from "./demo.mjs";
 
 test.beforeEach(checkDemo);
 
@@ -35,13 +33,6 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
-async function open(page, url = NIGHT) {
-    await page.goto(url);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator(".chart-canvas")).toBeVisible();
-}
-
 async function drawn(page) {
     return page.locator(".chart-canvas").evaluate((canvas) => ({
         labels: canvas.drawnLabels, segments: canvas.drawnSegments,
@@ -51,7 +42,7 @@ async function drawn(page) {
 
 test("metric headers carry units and y labels align with their horizontal grid lines", async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await open(page);
+    await openNight(page);
     await expect(page.locator("#chart-axis-description")).toContainText("各指标独立纵轴");
     const { labels, segments } = await drawn(page);
     for (const name of ["心率 · 次/分（bpm）", "HRV · 毫秒（ms）", "温度 · °C", "相对声音 · dBFS"])
@@ -74,7 +65,7 @@ test("metric headers carry units and y labels align with their horizontal grid l
 });
 
 test("hidden metrics stop occupying a chart row and return when selected again", async ({ page }) => {
-    await open(page);
+    await openNight(page);
     const input = page.locator('#timeline-legend label[data-metric="heart_rate"] input');
     const before = await page.locator(".chart-canvas").boundingBox();
     await input.uncheck();
@@ -87,7 +78,7 @@ test("hidden metrics stop occupying a chart row and return when selected again",
 
 test("mobile axes retain long metric titles, midnight dates and independent units without overflow", async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await open(page);
+    await openNight(page);
     for (const metric of ["relative_humidity_pct", "illuminance_lux"])
         for (const input of await page.locator(`#timeline-legend label[data-metric="${metric}"] input`).all()) await input.check();
     const { labels, segments, width } = await drawn(page);

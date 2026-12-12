@@ -1,13 +1,13 @@
 """Current-night sync uses synthetic state only; no account, clock or network writes."""
 
 import json
-import os
 import sys
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
-import requests
+from collection_samples import SyntheticGateway, covered
+from collection_samples import settings as settings
 
 from sleepscape import cli
 from sleepscape.adapters.catalog import (
@@ -18,51 +18,13 @@ from sleepscape.adapters.catalog import (
     daily_request,
 )
 from sleepscape.adapters.garmin import GarminError
-from sleepscape.config import Settings
 from sleepscape.domain.calendar import dates
-from sleepscape.domain.models import FetchResult
 from sleepscape.domain.normalize import normalize
 from sleepscape.services.collection import CollectionError, collect, prepare_sync
 from sleepscape.storage import Repository
 
 TODAY = date(2026, 3, 1)
 YESTERDAY = TODAY - timedelta(days=1)
-
-
-@pytest.fixture(autouse=True)
-def isolate_account_and_network(monkeypatch):
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-
-    def fail(*args, **kwargs):
-        pytest.fail("Synthetic sync tests must not access a real account or network")
-
-    monkeypatch.setattr(requests.Session, "send", fail)
-    monkeypatch.setattr("sleepscape.services.collection.GarminGateway", fail)
-
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return Settings(
-        _env_file=None,
-        data_dir=tmp_path / "data",
-        timezone="Asia/Shanghai",
-        garmin_key_file=tmp_path / "unused-key",
-        garmin_token_cache=tmp_path / "unused-token",
-    )
-
-
-def covered(plan, resource):
-    return [
-        day
-        for request in plan
-        if request.resource == resource
-        for day in dates(
-            date.fromisoformat(request.start_date), date.fromisoformat(request.end_date)
-        )
-    ]
 
 
 def completed_run(settings, end, *, history=38, mode=None, status="completed"):
@@ -212,19 +174,6 @@ def test_explicit_history_override_and_corrupt_metadata_are_safe(settings):
         prepare_sync(settings, TODAY)
 
 
-class SyntheticGateway:
-    def __init__(self, responses):
-        self.responses = iter(responses)
-        self.calls = []
-
-    def fetch(self, request):
-        self.calls.append(request)
-        payload = next(self.responses)
-        if isinstance(payload, Exception):
-            raise payload
-        return FetchResult(request, payload, "2026-03-01T05:00:00Z", 200)
-
-
 def test_sync_state_is_audit_metadata_not_mutated_measurements(settings):
     _, metadata = prepare_sync(settings, TODAY)
     plan = [daily_request("sleep", TODAY), daily_request("daily", YESTERDAY)]
@@ -237,7 +186,7 @@ def test_sync_state_is_audit_metadata_not_mutated_measurements(settings):
         TODAY,
         plan=plan,
         metadata=metadata,
-        gateway=SyntheticGateway(payloads),
+        gateway=SyntheticGateway(payloads, fetched_at="2026-03-01T05:00:00Z"),
     )
     assert result["status"] == "completed"
     with Repository(settings.data_dir) as repo:

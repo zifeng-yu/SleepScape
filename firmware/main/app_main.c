@@ -246,26 +246,18 @@ static void audio_task(void *unused) {
 }
 static void upload_task(void *unused) {
     (void)unused;
-    static sc_queue_item_t batch[12];
+    static sc_queue_item_t batch[SC_WIRE_MAX_ITEMS];
     static char response[8192];
     uint32_t backoff = 5;
     bool isolate = false;
     for (;;) {
         sc_clip_upload();
         if (!sc_network_ready()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-        size_t count = 0;
+        bool device_mismatch;
         xSemaphoreTake(journal_lock, portMAX_DELAY);
-        uint64_t cursor = 0;
-        while (count < (isolate ? 1u : 12u) && sc_queue_peek(&journal, cursor, &batch[count])) {
-            if (strcmp(batch[count].source.device_id, config.device_id)) {
-                fail("queued_device_identity_mismatch"); break;
-            }
-            if (count && (strcmp(batch[count].source.boot_id, batch[0].source.boot_id) ||
-                strcmp(batch[count].source.measurement_profile_id,
-                       batch[0].source.measurement_profile_id))) break;
-            cursor = batch[count].queue_id;
-            if (batch[count++].type == SC_RECORD_STATUS) break;
-        }
+        size_t count = sc_queue_peek_batch(&journal, config.device_id, batch,
+            isolate ? 1u : SC_WIRE_MAX_ITEMS, &device_mismatch);
+        if (device_mismatch) fail("queued_device_identity_mismatch");
         if (!count && journal.queued_records) fail("journal_read_or_identity_needs_attention");
         xSemaphoreGive(journal_lock);
         if (!count) { isolate = false; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }

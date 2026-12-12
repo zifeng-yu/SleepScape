@@ -9,15 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Event
-from urllib.request import OpenerDirector
 
 import pytest
-import requests
+from collection_samples import settings as settings
 from environment_samples import sample_profile
 
 from sleepscape.adapters.catalog import daily_request
 from sleepscape.adapters.garmin import GarminError
-from sleepscape.config import Settings
 from sleepscape.domain.environment import EnvironmentBatch
 from sleepscape.domain.models import FetchResult
 from sleepscape.services import daily
@@ -29,28 +27,6 @@ from sleepscape.storage.repository import Repository
 DAY = date(2026, 11, 17)
 NOW = datetime(2026, 11, 17, 1, tzinfo=UTC)
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture(autouse=True)
-def isolate(monkeypatch, isolated_workspace):
-
-    def forbidden(*_args, **_kwargs):
-        pytest.fail("Daily acceptance must not contact an account, model, or network")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
-    monkeypatch.setattr(OpenerDirector, "open", forbidden)
-    monkeypatch.setattr("sleepscape.services.collection.GarminGateway", forbidden)
-
-
-@pytest.fixture
-def settings(tmp_path):
-    return Settings(
-        _env_file=None,
-        data_dir=tmp_path / "data",
-        garmin_lookback_days=7,
-        garmin_key_file=tmp_path / "unused-key",
-        garmin_token_cache=tmp_path / "unused-token",
-    )
 
 
 class Source:

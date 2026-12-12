@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
+import { checkDemo, openStatus, routeStatus } from "./demo.mjs";
 
-const STATUS_URL = "/sleep?view=status";
 const CARD = "#daily-status-panel";
 
 function daily(status = "completed", sleep = "available") {
@@ -34,33 +33,17 @@ function daily(status = "completed", sleep = "available") {
 
 test.beforeEach(checkDemo);
 
-async function routeDaily(page, value) {
-    await page.route("**/api/v1/status", async (route) => {
-        const response = await route.fetch();
-        const payload = await response.json();
-        if (value === undefined) delete payload.daily;
-        else payload.daily = typeof value === "function" ? value() : value;
-        await route.fulfill({ response, json: payload });
-    });
-}
-
-async function openStatus(page) {
-    await page.goto(STATUS_URL);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator(CARD)).toBeVisible();
-}
-
 test("older status payload without daily metadata degrades only the daily card", async ({ page }) => {
-    await routeDaily(page, undefined);
-    await openStatus(page);
+    await routeStatus(page, "daily", undefined);
+    await openStatus(page, CARD);
     await expect(page.locator(CARD)).toContainText("暂无每日任务信息");
     await expect(page.getByRole("heading", { name: "采集资源", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "模型连接与分析状态", exact: true })).toBeVisible();
 });
 
 test("no daily runs shows configured schedule without claiming the timer is installed", async ({ page }) => {
-    await routeDaily(page, { ...daily(), state: "not_run", latest: null, observations: [] });
-    await openStatus(page);
+    await routeStatus(page, "daily", { ...daily(), state: "not_run", latest: null, observations: [] });
+    await openStatus(page, CARD);
     const card = page.locator(CARD);
     await expect(card).toContainText("尚未运行");
     await expect(card).toContainText("每天 09:00 · 上海时间");
@@ -79,8 +62,8 @@ for (const [status, label, sleep, expectedObservation] of [
     ["interrupted", "运行已中断", "invalid", "睡眠记录无效，等待补取"],
 ]) {
     test(`daily ${status} is separate from sleep observation availability`, async ({ page }) => {
-        await routeDaily(page, daily(status, sleep));
-        await openStatus(page);
+        await routeStatus(page, "daily", daily(status, sleep));
+        await openStatus(page, CARD);
         const card = page.locator(CARD);
         await expect(card).toContainText(label);
         await expect(card).toContainText(expectedObservation);
@@ -100,8 +83,8 @@ for (const [status, label, sleep, expectedObservation] of [
 }
 
 test("unavailable ledger leaves stored observations and other cards usable", async ({ page }) => {
-    await routeDaily(page, { ...daily(), state: "unavailable", latest: null });
-    await openStatus(page);
+    await routeStatus(page, "daily", { ...daily(), state: "unavailable", latest: null });
+    await openStatus(page, CARD);
     await expect(page.locator(CARD)).toContainText("日任务记录暂不可用");
     await expect(page.locator(CARD)).toContainText("不会据此启动采集");
     await expect(page.getByRole("heading", { name: "采集资源", exact: true })).toBeVisible();
@@ -119,11 +102,11 @@ test("daily metadata renders fixed safe labels and rejects private or injected f
     value.observations = [{ date: "2026-11-17", sleep: malicious }, { date: malicious, sleep: "available" }];
     value.schedule.installation_state = "installed";
     value.schedule.next_planned_at = malicious;
-    await routeDaily(page, value);
+    await routeStatus(page, "daily", value);
     await page.addInitScript(() => {
         Storage.prototype.setItem = () => { throw new Error("Status must not persist health data"); };
     });
-    await openStatus(page);
+    await openStatus(page, CARD);
     const card = page.locator(CARD);
     await expect(card).toContainText("任务状态未确认");
     await expect(card).toContainText("睡眠记录状态未确认");
@@ -138,8 +121,8 @@ test("status refresh reads newly available sleep data without sending mutation r
     let current = daily("completed", "missing");
     const methods = [];
     page.on("request", (request) => { if (request.url().includes("/api/")) methods.push(request.method()); });
-    await routeDaily(page, () => current);
-    await openStatus(page);
+    await routeStatus(page, "daily", () => current);
+    await openStatus(page, CARD);
     await expect(page.locator(CARD)).toContainText("缺少睡眠记录");
     current = daily("completed", "available");
     await page.locator("#refresh-button").click();
@@ -152,10 +135,10 @@ test("status refresh reads newly available sleep data without sending mutation r
 test("daily details remain readable on narrow screens", async ({ page }) => {
     const value = daily("partial", "request_failed");
     value.lookback_days = 31;
-    await routeDaily(page, value);
+    await routeStatus(page, "daily", value);
     for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 860 });
-        await openStatus(page);
+        await openStatus(page, CARD);
         await expect(page.locator(CARD)).toContainText("最近 31 天");
         await expect(page.locator(CARD)).toContainText("请求失败，睡眠记录待核实");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -164,8 +147,8 @@ test("daily details remain readable on narrow screens", async ({ page }) => {
 
 for (const [state, expected] of [["automatic_enabled", "自动分析已启用"], ["automatic_disabled", "自动分析未启用"], ["private-token-text", "自动分析配置暂不可确认"]]) {
     test(`daily report configuration ${state} is distinct from collection completion`, async ({ page }) => {
-        await routeDaily(page, { ...daily(), analysis: state });
-        await openStatus(page);
+        await routeStatus(page, "daily", { ...daily(), analysis: state });
+        await openStatus(page, CARD);
         await expect(page.locator(CARD)).toContainText(expected);
         await expect(page.locator(CARD)).toContainText("采集完成不代表报告已生成");
         await expect(page.locator(CARD)).toContainText("当时报告生成尚未启用，不代表当前配置");

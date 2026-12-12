@@ -32,21 +32,10 @@ void sc_usb_transfer_clear(sc_usb_transfer_t *tx) {
 const char *sc_usb_prepare(sc_usb_transfer_t *tx, sc_queue_t *queue,
                           const char *device_id) {
     if (tx->line) return NULL;
-    tx->count = 0;
-    uint64_t cursor = 0;
-    while (tx->count < SC_USB_MAX_ITEMS &&
-           sc_queue_peek(queue, cursor, &tx->pending[tx->count])) {
-        const sc_source_t *source = &tx->pending[tx->count].source;
-        if (strcmp(source->device_id, device_id)) {
-            if (!tx->count) return "queued_device_identity_mismatch";
-            break;
-        }
-        if (tx->count && (strcmp(source->boot_id, tx->pending[0].source.boot_id) ||
-            strcmp(source->measurement_profile_id,
-                   tx->pending[0].source.measurement_profile_id))) break;
-        cursor = tx->pending[tx->count].queue_id;
-        if (tx->pending[tx->count++].type == SC_RECORD_STATUS) break;
-    }
+    bool device_mismatch;
+    tx->count = sc_queue_peek_batch(queue, device_id, tx->pending,
+                                    SC_USB_MAX_ITEMS, &device_mismatch);
+    if (!tx->count && device_mismatch) return "queued_device_identity_mismatch";
     if (!tx->count) return queue->queued_records ? "journal_read_needs_attention" : NULL;
     char *batch = sc_wire_batch(tx->pending, tx->count);
     if (!batch) { tx->count = 0; return "batch_encoding_failed"; }

@@ -1,7 +1,6 @@
 """Explicit daily entry points and the single deployment timer contract."""
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -14,12 +13,7 @@ from sleepscape.config import Settings
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(autouse=True)
-def isolated_configuration(tmp_path, monkeypatch):
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
-    monkeypatch.chdir(tmp_path)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.mark.parametrize("count", [1, 7, 31])

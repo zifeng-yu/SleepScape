@@ -1,18 +1,9 @@
 import { add, el } from "./dom.js";
-import { duration, number, numericText } from "./format.js";
+import { duration, number, numericText, offsetClock } from "./format.js";
 import { FEELING_LABELS } from "./morning-feeling.js";
 
 export function feelingUnavailable(state) {
     return state === "not_prepared" ? "晨起睡感尚未启用" : "晨起睡感暂不可读取";
-}
-
-function clockTime(seconds) {
-    const day = Math.floor(seconds / 86400);
-    const minute = Math.floor((seconds - day * 86400) / 60);
-    const hours = String(Math.floor(minute / 60)).padStart(2, "0");
-    const minutes = String(minute % 60).padStart(2, "0");
-    const prefix = day === -1 ? "前日 " : day < -1 ? `前${-day}日 ` : "";
-    return `${prefix}${hours}:${minutes}`;
 }
 
 export function historyReview(review) {
@@ -35,8 +26,8 @@ export function historyReview(review) {
     }
     const metrics = el("dl", "history-review-metrics");
     for (const [key, label, format] of [
-        ["sleep_start_offset_seconds", "入睡", clockTime],
-        ["sleep_end_offset_seconds", "醒来", clockTime],
+        ["sleep_start_offset_seconds", "入睡", offsetClock],
+        ["sleep_end_offset_seconds", "醒来", offsetClock],
         ["sleep_seconds", "主睡眠时长", duration],
         ["average_heart_rate", "夜间平均心率", (value) => `${numericText(value, 1)} 次/分`],
         ["night_average_hrv", "昨夜 HRV", (value) => `${numericText(value, 1)} ms`],

@@ -4,50 +4,15 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
-import requests
+from collection_samples import SyntheticGateway
+from collection_samples import settings as settings
 
 from sleepscape.adapters.catalog import daily_request, range_request
 from sleepscape.adapters.garmin import GarminError
-from sleepscape.config import Settings
-from sleepscape.domain.models import FetchResult
 from sleepscape.services.collection import CollectionError, collect
 from sleepscape.storage import Repository
 
 END = date(2026, 1, 31)
-
-
-@pytest.fixture(autouse=True)
-def no_network_or_account(monkeypatch):
-    def fail(*args, **kwargs):
-        pytest.fail("Synthetic service tests must not access the network or real account")
-
-    monkeypatch.setattr(requests.Session, "send", fail)
-    monkeypatch.setattr("sleepscape.services.collection.GarminGateway", fail)
-
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.delenv("GARMIN_PERSONAL_API_BASE_URL", raising=False)
-    return Settings(
-        _env_file=None,
-        data_dir=tmp_path / "data",
-        timezone="Asia/Shanghai",
-        garmin_key_file=tmp_path / "unused-key",
-        garmin_token_cache=tmp_path / "unused-token",
-    )
-
-
-class SyntheticGateway:
-    def __init__(self, outcomes):
-        self.outcomes = iter(outcomes)
-        self.calls = []
-
-    def fetch(self, request):
-        self.calls.append(request)
-        result = next(self.outcomes)
-        if isinstance(result, Exception):
-            raise result
-        return FetchResult(request, result, "2026-02-01T00:00:00Z", 200)
 
 
 def activity(identity, load=10):

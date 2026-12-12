@@ -11,10 +11,9 @@ SleepScape 将中国区 Forerunner 265 的 Garmin 记录与卧室传感器对齐
 ## 程序分层
 
 ```text
-Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N 夜
-                                                    ↓
-                                         逐夜解读 → 七日总结
-                                               ↘  共用模型锁与预算
+Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁
+             → 核对声音片段 → 复查 N 夜 → 更新心率分段
+             → 逐夜解读 → 七日总结（共用模型锁与预算）
 环境设备 → USB 或 HTTPS → 分钟、事件与锚点 → UTC 索引
 设备事件短片 → 独立认证与私有音频库 → 按 Garmin 睡眠窗口裁剪
 看板 GET → 只读快照及运行元数据       看板同源 PUT → 晨起睡感
@@ -53,7 +52,7 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 | 环境接收 | `domain/environment.py` 和 `environment_integrity.py` 校验批次与档案。登记、令牌轮换及 USB 会话由 `services/environment*.py` 编排，`storage/environment.py` 在事务提交后确认记录。 |
 | UTC 与曲线 | `domain/environment_clock.py` 计算分段映射，`environment_time.py` 提供 UTC 运算及既有索引兼容。`storage/environment_segments.py` 持久化映射段，`environment_index.py` 负责索引事务、切换与恢复校验，`environment_reader.py` 有界查询。`services/environment_dashboard.py` 按配置与连续观测分段，复用指标注册表和分钟窗口降采样。 |
 | 核验与报告 | `domain/analysis_readiness.py` 核对未降采样的四通道和 Garmin 必需项。`services/readiness.py` 与 `analysis_views.py` 区分当前检查和历史审计。`storage/schema.py` 供检查与报告仓库核对可选结构、打开既有事实库。 |
-| 日任务与模型 | `services/daily.py` 协调采集结束后的本地复查和报告处理。`model_call.py` 监督限时子进程，`model_health.py` 负责显式合成探针。模型协议、配置、投影及审计见[模型层方案](plans/models.md#参考与分层)。 |
+| 日任务与模型 | [日任务](../src/sleepscape/services/daily.py)协调采集后的处理并分项报告状态。各阶段的触发条件见[采集编排](plans/garmin.md#每天9点的统一编排p5)，调用监督、合成探针与审计见[模型层方案](plans/models.md#参考与分层)。 |
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |
 | 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。 |
@@ -75,6 +74,6 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁 → 复查 N
 
 ## 资源预算与部署验收
 
-原设计预算为 2 核、2 GB 内存、20 GB 磁盘。部署机使用 40 GB 磁盘，服务端只安装运行依赖。年度预算计入系统、事实库、派生索引、模型记录、受控备份、WAL、日志与临时恢复空间，至少预留 25% 磁盘。日增量按运行第 7 天和第 30 天复核。
+部署机使用 40 GB 磁盘，服务端只安装运行依赖。年度预算计入系统、事实库、派生索引、模型记录、受控备份、WAL、日志与临时恢复空间。日增量按运行第 7 天和第 30 天复核。
 
 目标机验收包括采集期间可读、暖查询 P95 低于 1 秒、手机首屏低于 3 秒、无 OOM，并保留至少 25% 内存与磁盘余量。已测查询和数据库增长见[容量基线](verification.md#容量与故障恢复基线)，设备记录的容量估算见[硬件方案](plans/hardware.md#一年数据量与2核2g权衡)。

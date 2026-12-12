@@ -1,7 +1,7 @@
 /* Read-only presentation. Comparisons, window boundaries and coverage come from the API. */
 import { el, add, factList, svgEl } from "./dom.js";
 import { numericText, signedNumericText as signed } from "./format.js";
-import { axisLabel, drawValueGrid, range, pathFor } from "./trend-chart.js";
+import { axisLabel, drawValueGrid, observeChart, pathFor, range, selectDayByKey } from "./trend-chart.js";
 import { trendOverview } from "./trend-overview.js";
 import { thyroidPanel } from "./thyroid-panel.js";
 
@@ -130,17 +130,12 @@ function plot(host, days, series, refs, positions, marker, select, signal) {
         svg.append(cross);
         cursor(selected);
     }
-    const ro = new ResizeObserver(draw);
-    ro.observe(host);
-    signal.addEventListener("abort", () => ro.disconnect(), { once:true });
+    observeChart(host, signal, draw);
     svg.addEventListener("click", (event) => {
         const relative = (event.clientX - svg.getBoundingClientRect().left - left) / (width - left - 12);
         select(Math.max(0, Math.min(days.length-1, Math.round(relative*(days.length-1)))));
     });
-    svg.addEventListener("keydown", (event) => {
-        const next = { ArrowLeft:selected-1, ArrowRight:selected+1, Home:0, End:days.length-1 }[event.key];
-        if (next !== undefined) { event.preventDefault(); select(Math.max(0, Math.min(days.length-1,next))); }
-    });
+    svg.addEventListener("keydown", (event) => selectDayByKey(event, selected, days.length, select));
     return cursor;
 }
 

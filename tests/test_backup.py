@@ -9,7 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import requests
 
 from sleepscape import cli
 from sleepscape.config import Settings
@@ -21,13 +20,7 @@ from sleepscape.storage import Repository
 PRIVATE_VALUE = "SYNTHETIC_PRIVATE_MEASUREMENT"
 
 
-@pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch, isolated_workspace):
-
-    def fail(*args, **kwargs):
-        pytest.fail("Backup tests must never make network requests")
-
-    monkeypatch.setattr(requests.Session, "send", fail)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 @pytest.fixture

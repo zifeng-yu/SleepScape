@@ -1,8 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
+import { checkDemo, NIGHT, NIGHT_URL, openNight, plotPoint, timelineResponse, visibleCanvasY } from "./demo.mjs";
 
-const NIGHT = "2026-11-09";
-const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
 const TIMELINE = `/api/v1/nights/${NIGHT}/timeline?max_points=2000`;
 const ENVIRONMENT_METRICS = [
     "temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative",
@@ -10,31 +8,10 @@ const ENVIRONMENT_METRICS = [
 
 test.beforeEach(checkDemo);
 
-async function openNight(page, url = NIGHT_URL) {
-    await page.goto(url);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator(".chart-canvas")).toBeVisible();
-}
-
 async function moveTo(page, payload, instant) {
-    const canvas = page.locator(".chart-canvas");
-    await canvas.scrollIntoViewIfNeeded();
-    const box = await canvas.boundingBox();
-    const left = box.width < 500 ? 55 : 76;
-    const fraction = (Date.parse(instant) - Date.parse(payload.window.start)) /
-        (Date.parse(payload.window.end) - Date.parse(payload.window.start));
-    // Multiple readable tracks can make the canvas taller than the viewport.
-    // Keep the hover inside the visible canvas after page scrolling.
-    const visibleY = visibleCanvasY(page, box);
-    await page.mouse.move(box.x + left + fraction * (box.width - left - 14), visibleY);
+    const { x, y } = await plotPoint(page, payload, instant);
+    await page.mouse.move(x, y);
     await expect(page.locator(".chart-tooltip")).toBeVisible();
-}
-
-function visibleCanvasY(page, box, offset = 80) {
-    const top = Math.max(12, box.y + 1);
-    const bottom = Math.min(page.viewportSize().height - 12, box.y + box.height - 1);
-    return Math.max(top, Math.min(bottom, box.y + offset));
 }
 
 async function checkMetric(page, metric) {
@@ -156,7 +133,7 @@ test("sound summaries keep envelope and active time separate and locate a shared
     await expect(event).toContainText("2秒");
     await expect(event).toContainText("包含合并事件");
     await expect(event).toContainText("-28");
-    const response = page.waitForResponse((item) => item.url().includes(`/nights/${NIGHT}/timeline?`) && item.status() === 200);
+    const response = page.waitForResponse(timelineResponse);
     await event.getByRole("button", { name: "定位到时间轴" }).click();
     const payload = await (await response).json();
     expect(Date.parse(payload.window.end) - Date.parse(payload.window.start)).toBeLessThan(3 * 3600000);
@@ -316,7 +293,7 @@ test("mobile observation details stay within the viewport and can be pinned, scr
     await page.getByRole("button", { name: "自定义", exact: true }).click();
     await page.locator('#custom-range input[name="from"]').fill("2026-11-09T00:40");
     await page.locator('#custom-range input[name="to"]').fill("2026-11-09T01:40");
-    const ready = page.waitForResponse((response) => response.url().includes(`/nights/${NIGHT}/timeline?`) && response.status() === 200);
+    const ready = page.waitForResponse(timelineResponse);
     await page.getByRole("button", { name: "应用范围" }).click();
     const payload = await (await ready).json();
     await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
@@ -392,7 +369,7 @@ test("mobile observation details stay within the viewport and can be pinned, scr
     await expect(tooltip).toBeHidden();
     await canvas.scrollIntoViewIfNeeded();
     box = await canvas.boundingBox();
-    const response = page.waitForResponse((item) => item.url().includes(`/nights/${NIGHT}/timeline?`) && item.status() === 200);
+    const response = page.waitForResponse(timelineResponse);
     await page.mouse.move(box.x + box.width * 0.4, visibleCanvasY(page, box));
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.8, visibleCanvasY(page, box, 120), { steps: 8 });

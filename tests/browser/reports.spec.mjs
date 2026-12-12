@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
+import { checkDemo, NIGHT, NIGHT_URL, openAnalysis as open, routeAnalysis as route } from "./demo.mjs";
 import fs from "node:fs";
 
-const NIGHT = "2026-11-09";
-const URL = `/sleep?view=night&date=${NIGHT}`;
 const PANEL = "#sleep-analysis-panel";
 // Canonical example is authored synthetic evidence, never copied from the private database.
-const example = JSON.parse(fs.readFileSync(new globalThis.URL("../fixtures/published-sleep-report.json", import.meta.url), "utf8"));
+const example = JSON.parse(fs.readFileSync(new URL("../fixtures/published-sleep-report.json", import.meta.url), "utf8"));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 function payload() {
@@ -33,16 +31,6 @@ function payload() {
 }
 
 test.beforeEach(checkDemo);
-
-async function route(page, value) {
-    await page.route("**/api/v1/nights/*/analysis", (r) => r.fulfill({ json: typeof value === "function" ? value() : value }));
-}
-async function open(page) {
-    await page.goto(URL);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator(PANEL)).toHaveAttribute("aria-busy", "false");
-    return page.locator(PANEL);
-}
 
 for (const model of ["qwen3.8-max", "qwen4-max", "<img src=x onerror=alert(1)>SYNTHETIC_PRIVATE_MODEL"]) {
     test(`model identity ${model.startsWith("qwen") ? model : "untrusted"} is displayed through the public allowlist`, async ({ page }) => {
@@ -300,7 +288,7 @@ test("published interpretation is readable while current evidence is still being
         await pending;
         await route.fulfill({ json: value });
     });
-    await page.goto(URL);
+    await page.goto(NIGHT_URL);
     try {
         await expect(page.locator(PANEL)).toHaveAttribute("aria-busy", "true");
         await expect(page.locator(PANEL).getByText(summary, { exact: true })).toBeVisible();

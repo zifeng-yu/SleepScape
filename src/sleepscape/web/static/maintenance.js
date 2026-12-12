@@ -1,6 +1,6 @@
 /* Read-only maintenance metadata; never display paths, upstream text or backup contents. */
 import { add, el, factList, taskPanel } from "./dom.js";
-import { createTimeFormatter, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
+import { shanghaiTime as time, asObject as object, knownLabel as known, validTaskTime as stamp, validCount } from "./format.js";
 
 const RUN_STATES = {
     running: "正在维护",
@@ -84,7 +84,6 @@ function offsiteLabel(value) {
 
 function maintenanceStatusPanel(payload) {
     const data = object(payload), panel = taskPanel("maintenance", "自动维护与备份");
-    const time = createTimeFormatter("Asia/Shanghai");
     if (!["available", "not_run", "unavailable"].includes(data.state)) {
         panel.append(el("p", "analysis-note", "暂无维护信息，其他已保存数据仍可查看。"));
         return panel;

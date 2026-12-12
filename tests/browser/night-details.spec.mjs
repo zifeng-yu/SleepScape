@@ -1,20 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
-
-const NIGHT = "2026-11-09";
-const URL = `/sleep?view=night&date=${NIGHT}`;
+import { checkDemo, NIGHT, NIGHT_URL, openNight } from "./demo.mjs";
 
 test.beforeEach(checkDemo);
 
-async function open(page, url = URL) {
-    await page.goto(url);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
-}
-
 test("each source disclosure expands its own card and leaves neighbouring card heights unchanged", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await open(page);
+    await openNight(page);
     const cards = page.locator(".metric-card");
     const heights = await cards.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
     await cards.nth(0).locator('summary[aria-label="主睡眠时长的来源与口径"]').click();
@@ -33,15 +24,15 @@ test("one metric selector controls all boot segments and preserves old per-serie
     const payload = await (await request.get(`/api/v1/nights/${NIGHT}/timeline?max_points=2000`)).json();
     const ids = payload.series.filter((series) => series.metric === "temperature_c").map((series) => series.id);
     expect(ids).toHaveLength(2);
-    await open(page, `${URL}&hidden=${encodeURIComponent(ids[0])}`);
+    await openNight(page, `${NIGHT_URL}&hidden=${encodeURIComponent(ids[0])}`);
     const checkbox = page.locator('#timeline-legend label[data-metric="temperature_c"] input');
     await expect(checkbox).toHaveCount(1);
     await expect(checkbox).toHaveAttribute("data-series-count", "2");
     expect(await checkbox.evaluate((node) => node.indeterminate)).toBe(true);
     await checkbox.check();
-    expect(new globalThis.URL(page.url()).searchParams.get("hidden") || "").not.toContain(ids[0]);
+    expect(new URL(page.url()).searchParams.get("hidden") || "").not.toContain(ids[0]);
     await checkbox.uncheck();
-    expect(new globalThis.URL(page.url()).searchParams.get("hidden")).toBe("temperature_c:minute_mean");
+    expect(new URL(page.url()).searchParams.get("hidden")).toBe("temperature_c:minute_mean");
     await page.reload();
     await expect(checkbox).not.toBeChecked();
     await checkbox.check();
@@ -67,19 +58,19 @@ for (const [metric, seriesType, preference, selected] of [
         const expectedIDs = payload.series.map((series) => series.id).sort();
         expect(expectedIDs.join(",").length).toBeGreaterThan(5000);
         await page.route(`**/api/v1/nights/${NIGHT}/timeline?**`, (route) => route.fulfill({ json: payload }));
-        await open(page);
+        await openNight(page);
         const checkbox = page.locator(`#timeline-legend label[data-metric="${metric}"][data-series-type="${seriesType}"] input`);
         await expect(checkbox).toHaveAttribute("data-series-count", "64");
         await expect(checkbox).toBeChecked({ checked: !selected });
         await checkbox.setChecked(selected);
-        const saved = new globalThis.URL(page.url()).searchParams.get(preference);
+        const saved = new URL(page.url()).searchParams.get(preference);
         expect(saved).toBe(`${metric}:${seriesType}`);
         await page.reload();
         await expect(page.locator("#chart-shell")).toHaveAttribute("aria-busy", "false");
         await expect(checkbox).toHaveAttribute("data-series-count", "64");
         await expect(checkbox).toBeChecked({ checked: selected });
         expect(await checkbox.evaluate((node) => node.indeterminate)).toBe(false);
-        expect(new globalThis.URL(page.url()).searchParams.get(preference)).toBe(saved);
+        expect(new URL(page.url()).searchParams.get(preference)).toBe(saved);
     });
 }
 
@@ -95,7 +86,7 @@ test("nine sound summaries are explained as summaries and category filters retai
         payload.events = Array.from({ length: 9 }, (_, index) => ({ ...sample, key: `synthetic-sound-${index}` }));
         await route.fulfill({ json: payload });
     });
-    await open(page);
+    await openNight(page);
     const panel = page.locator("#events-panel");
     await expect(panel.getByRole("heading", { name: "这晚的关联记录" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "声音摘要 9", exact: true })).toBeVisible();
@@ -120,7 +111,7 @@ test("event cap is explicit and narrow layouts keep filters and source disclosur
         payload.environment.events_truncated = true;
         await route.fulfill({ json: payload });
     });
-    await open(page);
+    await openNight(page);
     await page.locator(".metric-card").first().locator("summary").click();
     await expect(page.locator(".metric-card").first().locator("details dl")).toBeVisible();
     const panel = page.locator("#events-panel");
@@ -132,7 +123,7 @@ test("event cap is explicit and narrow layouts keep filters and source disclosur
 });
 
 test("observed data cards do not show date-based confirmation badges", async ({ page }) => {
-    await open(page);
+    await openNight(page);
     await expect(page.locator(".cards")).not.toContainText("待确认");
     await expect(page.locator(".date-caption")).not.toContainText("待确认");
     await page.locator(".metric-card").first().locator("summary").click();
@@ -147,7 +138,7 @@ test("unavailable sound data does not masquerade as zero summaries", async ({ pa
         payload.environment = { state: "unavailable" };
         await route.fulfill({ json: payload });
     });
-    await open(page);
+    await openNight(page);
     const panel = page.locator("#events-panel");
     await panel.getByRole("button", { name: "声音摘要 —", exact: true }).click();
     await expect(panel.locator(".event-selection")).toHaveText("声音摘要暂不可用");
@@ -191,7 +182,7 @@ test("sound playback requests only a published clip and only after a click", asy
         }
         await route.fulfill({ contentType: "audio/wav", body: wav });
     });
-    await open(page);
+    await openNight(page);
     const player = page.locator("#events-panel button", { hasText: /^播放$/ });
     await expect(player).toHaveCount(1);
     const mode = page.getByRole("combobox", { name: "回听模式" });

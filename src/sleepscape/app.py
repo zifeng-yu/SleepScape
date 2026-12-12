@@ -37,6 +37,24 @@ def _day(value: date) -> date:
     return value
 
 
+def _timeline_window(start: datetime, end: datetime) -> None:
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(422, "timeline_requires_explicit_timezone")
+    if not timedelta(0) < end - start <= timedelta(hours=48):
+        raise HTTPException(422, "timeline_window_requires_up_to_48_hours")
+    _day(start.date())
+    _day(end.date())
+
+
+async def _bounded_body(request: Request, limit: int, error: str) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, error)
+        body.extend(chunk)
+    return bytes(body)
+
+
 def _query(operation, *args, **kwargs):
     try:
         return operation(*args, **kwargs)
@@ -112,17 +130,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post(AUDIO_PATH)
     async def receive_audio(request: Request):
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > event_audio.MAX_BODY:
-                raise HTTPException(413, "audio_too_large")
-            body.extend(chunk)
+        body = await _bounded_body(request, event_audio.MAX_BODY, "audio_too_large")
         try:
             await run_in_threadpool(
                 event_audio.stage,
                 settings.data_dir,
                 request.state.environment_device_id,
-                bytes(body),
+                body,
                 time.time(),
             )
         except ValueError:
@@ -152,13 +166,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(400, "invalid_content_length")
             if len(length) > 10 or int(length) > MAX_BATCH_BYTES:
                 raise HTTPException(413, "environment_body_too_large")
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_BATCH_BYTES:
-                raise HTTPException(413, "environment_body_too_large")
-            body.extend(chunk)
+        body = await _bounded_body(request, MAX_BATCH_BYTES, "environment_body_too_large")
         try:
-            batch = parse_batch(bytes(body))
+            batch = parse_batch(body)
             return await run_in_threadpool(
                 receive, settings, request.state.environment_device_id, batch
             )
@@ -224,12 +234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         from sleepscape.services.environment_dashboard import environment_timeline
 
-        if start.tzinfo is None or end.tzinfo is None:
-            raise HTTPException(422, "timeline_requires_explicit_timezone")
-        if not timedelta(0) < end - start <= timedelta(hours=48):
-            raise HTTPException(422, "timeline_window_requires_up_to_48_hours")
-        _day(start.date())
-        _day(end.date())
+        _timeline_window(start, end)
         return {
             "contract_version": "1",
             "timezone": settings.timezone,
@@ -291,12 +296,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if (start is None) != (end is None):
             raise HTTPException(422, "timeline_requires_both_bounds")
         if start is not None and end is not None:
-            if start.tzinfo is None or end.tzinfo is None:
-                raise HTTPException(422, "timeline_requires_explicit_timezone")
-            if not timedelta(0) < end - start <= timedelta(hours=48):
-                raise HTTPException(422, "timeline_window_requires_up_to_48_hours")
-            _day(start.date())
-            _day(end.date())
+            _timeline_window(start, end)
         result = _query(service().timeline, day, start=start, end=end, max_points=max_points)
         if result is None:
             raise HTTPException(404, "night_not_found")

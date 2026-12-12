@@ -2,7 +2,7 @@ import { appendInterpretation, validInterpretation } from "./interpretation.js";
 import { readinessGapLabel } from "./analysis.js";
 import { api } from "./api.js";
 import { add, el } from "./dom.js";
-import { duration, number, numericText, validDate } from "./format.js";
+import { duration, number, numericText, offsetClock, validDate } from "./format.js";
 import { FEELING_LABELS } from "./morning-feeling.js";
 
 const STATUS = new Map(Object.entries({
@@ -51,13 +51,7 @@ function dateLabel(day) {
 
 function metricValue(metric, value) {
     if (!number(value)) return "暂无记录";
-    if (metric.endsWith("_offset_seconds")) {
-        const day = Math.floor(value / 86400);
-        const minute = Math.floor((value - day * 86400) / 60);
-        const hour = String(Math.floor(minute / 60)).padStart(2, "0");
-        const prefix = day === -1 ? "前日 " : day < -1 ? `前${-day}日 ` : "";
-        return `${prefix}${hour}:${String(minute % 60).padStart(2, "0")}`;
-    }
+    if (metric.endsWith("_offset_seconds")) return offsetClock(value);
     if (metric === "sleep_seconds") return duration(value);
     return [numericText(value, 2), METRICS.get(metric)?.[1]].filter(Boolean).join(" ");
 }

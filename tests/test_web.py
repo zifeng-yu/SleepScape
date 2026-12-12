@@ -4,7 +4,6 @@ import base64
 import json
 
 import pytest
-import requests
 from fastapi.testclient import TestClient
 
 from sleepscape.app import create_app
@@ -13,14 +12,8 @@ from sleepscape.web.security import save_password
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Dashboard requests must never contact Garmin")
-
-    monkeypatch.setattr(requests.Session, "send", forbidden)
-    return Settings(_env_file=None, data_dir=tmp_path / "data")
+def settings(offline_workspace):
+    return Settings(_env_file=None, data_dir=offline_workspace / "data")
 
 
 def client(settings, *, peer="127.0.0.1", base_url="http://localhost"):

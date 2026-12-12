@@ -91,6 +91,7 @@ function validDate(value) {
         instant.toISOString().slice(0, 10) === value
     );
 }
+export const validTaskDate = (value) => typeof value === "string" && value.startsWith("20") && validDate(value);
 export const validTaskTime = (value) => typeof value === "string" && value.length <= 40 &&
     /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
     Number.isFinite(Date.parse(value));
@@ -100,6 +101,15 @@ function shiftDate(value, days) {
     d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().slice(0, 10);
 }
+export function offsetClock(seconds) {
+    const day = Math.floor(seconds / 86400);
+    const minute = Math.floor((seconds - day * 86400) / 60);
+    const hours = String(Math.floor(minute / 60)).padStart(2, "0");
+    const minutes = String(minute % 60).padStart(2, "0");
+    const prefix = day === -1 ? "前日 " : day < -1 ? `前${-day}日 ` : "";
+    return `${prefix}${hours}:${minutes}`;
+}
+
 function duration(seconds) {
     if (!number(seconds)) return "未记录";
     const minutes = Math.floor(seconds / 60),
@@ -116,25 +126,28 @@ function numericText(value, digits = 0) {
     return numberFormats.get(digits).format(value);
 }
 
+// Tiny observations must stay distinguishable from a true zero.
+export function evidenceNumber(value) {
+    if (!number(value)) return "未知";
+    if (value !== 0 && Math.abs(value) < 0.01) return value > 0 ? "<0.01" : ">-0.01";
+    return numericText(value, 2);
+}
+
 export function signedNumericText(value, digits = 1) {
     return (number(value) && value > 0 ? "+" : "") + numericText(value, digits);
 }
 
 export function createTimeFormatter(timezone) {
+    const clock = { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const short = { ...clock, month: "2-digit", day: "2-digit" };
+    const full = { ...short, year: "numeric", second: "2-digit" };
+    const partsFormat = new Intl.DateTimeFormat("en-CA", full);
+    const clockFormat = new Intl.DateTimeFormat("zh-CN", clock);
+    const shortFormat = new Intl.DateTimeFormat("zh-CN", short);
+    const fullFormat = new Intl.DateTimeFormat("zh-CN", full);
     function parts(instant) {
         return Object.fromEntries(
-            new Intl.DateTimeFormat("en-CA", {
-                timeZone: timezone,
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-                hourCycle: "h23",
-            })
-                .formatToParts(new Date(instant))
-                .map((p) => [p.type, p.value]),
+            partsFormat.formatToParts(new Date(instant)).map((p) => [p.type, p.value]),
         );
     }
     function localInput(instant) {
@@ -155,29 +168,16 @@ export function createTimeFormatter(timezone) {
         }
         return localInput(guess) === value ? guess : NaN;
     }
-    function dateTime(value, full = false) {
+    function render(value, formatter) {
         if (!value || !Number.isFinite(Date.parse(value))) return "—";
-        return new Intl.DateTimeFormat("zh-CN", {
-            timeZone: timezone,
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-            ...(full ? { year: "numeric", second: "2-digit" } : {}),
-            hourCycle: "h23",
-        }).format(new Date(value));
+        return formatter.format(new Date(value));
     }
-    function clockTime(value) {
-        if (!value || !Number.isFinite(Date.parse(value))) return "—";
-        return new Intl.DateTimeFormat("zh-CN", {
-            timeZone: timezone,
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-        }).format(new Date(value));
-    }
-    return { localInput, localToUTC, dateTime, clockTime };
+    const dateTime = (value, withSeconds = false) => render(value, withSeconds ? fullFormat : shortFormat);
+    const clockTime = (value) => render(value, clockFormat);
+    return { timezone, localInput, localToUTC, dateTime, clockTime };
 }
+
+export const shanghaiTime = createTimeFormatter("Asia/Shanghai");
 
 export {
     number,

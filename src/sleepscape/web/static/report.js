@@ -1,7 +1,7 @@
 import { appendInterpretation, validInterpretation } from "./interpretation.js";
 /* Validated model prose is always text. Evidence values come from the saved snapshot. */
 import { add, el, factList as facts } from "./dom.js";
-import { asObject as object, knownLabel as label, validCount as knownCount } from "./format.js";
+import { asObject as object, evidenceNumber, knownLabel as label, shiftDate, validCount as knownCount } from "./format.js";
 import { FEELING_LABELS } from "./morning-feeling.js";
 
 const CATEGORY = { sleep: "本晚睡眠", body_signals: "身体信号", previous_day: "前日背景", environment: "环境观察" };
@@ -46,7 +46,7 @@ const LIMITATIONS = {
 const text = (value, max = 1000) => typeof value === "string" && value.length > 0 && value.length <= max;
 const instant = (value) => typeof value === "string" && /^20\d\d-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
 const finite = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
-const number = (value) => finite(value) ? value !== 0 && Math.abs(value) < 0.01 ? value > 0 ? "<0.01" : ">-0.01" : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value) : "未知";
+const number = (value) => finite(value) ? evidenceNumber(value) : "未知";
 const stamp = (value, time) => instant(value) ? time.dateTime(value, true) : "未知";
 const evidenceId = (value) => typeof value === "string" && /^[FTE]\d{3}$/.test(value);
 const array = (value, max) => Array.isArray(value) && value.length <= max;
@@ -115,7 +115,7 @@ function evidenceCard(row, kind, time, day) {
         if (row.comparison_text) values.push(["与个人均值比较", row.comparison_text]);
         if (row.valid_n !== null || row.expected_n !== null) values.push([row.period === "baseline30" ? row.metric === "baseline.training_load" ? "有效完整日／预期日" : "有效夜晚／预期夜晚" : "有效数量／预期数量", `${number(row.valid_n)} / ${number(row.expected_n)}`]);
         if (row.period === "night") values.push(["睡眠归属日", day]);
-        if (row.period === "previous_day") { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); values.push(["来源日", d.toISOString().slice(0, 10)]); }
+        if (row.period === "previous_day") values.push(["来源日", shiftDate(day, -1)]);
     } else if (kind === "morning_feeling") {
         title = "晨起睡感";
         values.push(["自填睡感", FEELING_LABELS.get(row.value)], ["睡眠归属日", day]);

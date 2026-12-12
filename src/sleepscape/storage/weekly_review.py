@@ -17,7 +17,7 @@ from sleepscape.resources.weekly_review import (
     validate_evidence,
     validate_output,
 )
-from sleepscape.storage.schema import schema_objects
+from sleepscape.storage.schema import check_exact_ddl, schema_objects
 from sleepscape.storage.usage import require_capacity
 
 _STATES = (
@@ -121,10 +121,7 @@ for _operation in ("UPDATE", "DELETE"):
 
 
 def revisions_available(db):
-    found = schema_objects(db, _REVISION_DDL)
-    if found and found != _REVISION_DDL:
-        raise ReviewStorageError()
-    return bool(found)
+    return check_exact_ddl(db, _REVISION_DDL, ReviewStorageError())
 
 
 class ReviewStorageError(ValueError):

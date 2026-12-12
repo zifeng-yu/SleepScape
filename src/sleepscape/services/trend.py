@@ -22,7 +22,7 @@ RESTING_HR_SOURCES = (
     ("daily", "daily_summary_legacy", "resting_heart_rate"),
     ("heart_rate", "heart_rate_daily", "resting_bpm"),
 )
-MAX_DAYS = 131
+MAX_DAYS = trend_storage.MAX_READ_DATES
 DISCLAIMER = "观察性时间关联，非因果证明；设备估算用于个人观测，非诊断或治疗建议。"
 
 
@@ -34,30 +34,34 @@ def _ms(value: str) -> int:
     return int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
+def _windows(rows):
+    windows = []
+    for row in rows:
+        begin, finish = row["data"].get("start_at"), row["data"].get("end_at")
+        if begin and finish:
+            windows.append((_ms(begin), _ms(finish)))
+    return windows
+
+
 def _day_inputs(reader: DashboardReader, day: date, timezone: str):
     zone = ZoneInfo(timezone)
-    start = datetime.combine(day, time.min, zone).astimezone(UTC)
-    end = (datetime.combine(day, time.min, zone) + timedelta(days=1)).astimezone(UTC)
+    midnight = datetime.combine(day, time.min, zone)
+    start = midnight.astimezone(UTC)
+    end = (midnight + timedelta(days=1)).astimezone(UTC)
     points = []
     for row in reader.samples(start, end):
         if row["kind"] == "heart_rate_sample" and row["timestamp"]:
             moment = datetime.fromisoformat(row["timestamp"])
             if start <= moment < end:
                 points.append((int(moment.timestamp() * 1000), row["data"].get("bpm")))
-    sleep_windows = []
-    for row in reader.summaries(day, day + timedelta(days=1)):
-        if row["kind"] != "sleep" or row["resource"] not in {"sleep", "sleep_summaries"}:
-            continue
-        begin, finish = row["data"].get("start_at"), row["data"].get("end_at")
-        if begin and finish:
-            sleep_windows.append((_ms(begin), _ms(finish)))
-    activity_windows = []
-    for row in reader.events(start, end):
-        if row["kind"] != "activity":
-            continue
-        begin, finish = row["data"].get("start_at"), row["data"].get("end_at")
-        if begin and finish:
-            activity_windows.append((_ms(begin), _ms(finish)))
+    sleep_windows = _windows(
+        row
+        for row in reader.summaries(day, day + timedelta(days=1))
+        if row["kind"] == "sleep" and row["resource"] in {"sleep", "sleep_summaries"}
+    )
+    activity_windows = _windows(
+        row for row in reader.events(start, end) if row["kind"] == "activity"
+    )
     fingerprint = hashlib.sha256(
         json.dumps(
             {
@@ -81,13 +85,11 @@ def refresh_daily_trend(settings, run_id: str | None, today: date) -> dict:
 
 def _update_segments(settings, days, *, run_id=None, today=None) -> dict:
     """Compute derived segments for explicit days from existing warehouse records."""
-    if not trend_storage.prepared(settings.data_dir):
-        return {"status": "not_initialized", "updated": 0}
     updated, missing = 0, []
     snapshot_at = datetime.now(UTC)
     with DashboardReader(settings.data_dir) as reader:
-        if reader.connection is None:
-            raise StorageReadError("trend_source_unavailable")
+        if not reader.present or not trend_storage.available(reader.connection):
+            return {"status": "not_initialized", "updated": 0}
         if today is not None:
             days = trend_storage.daily_refresh_dates(
                 reader.connection, run_id, today, ZoneInfo(settings.timezone)
@@ -118,20 +120,16 @@ def backfill_trend(settings, start: date, end: date) -> dict:
 
 def _latest(rows: list[dict]) -> dict:
     """Latest record per (date, kind), preferring the detailed sleep resource."""
+
+    def priority(row):
+        detailed = row["kind"] == "sleep" and row["resource"] == "sleep"
+        return detailed, row["fetched_at"], row["key"]
+
     chosen: dict[tuple[str, str], dict] = {}
     for row in rows:
         key = (row["date"], row["kind"])
         current = chosen.get(key)
-        if current is None:
-            chosen[key] = row
-            continue
-        if row["kind"] == "sleep" and row["resource"] != current["resource"]:
-            if row["resource"] == "sleep":
-                chosen[key] = row
-                continue
-            if current["resource"] == "sleep":
-                continue
-        if (row["fetched_at"], row["key"]) >= (current["fetched_at"], current["key"]):
+        if current is None or priority(row) >= priority(current):
             chosen[key] = row
     return chosen
 
@@ -190,14 +188,17 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                         run_hr_seconds.get(row["date"], 0.0) + hr * seconds
                     )
     result = []
-    day = start
-    while day <= end:
+    for day in dates(start, end):
         iso = day.isoformat()
         daily = latest.get((iso, "daily_summary"), {}).get("data", {})
         legacy = latest.get((iso, "daily_summary_legacy"), {}).get("data", {})
         sleep = latest.get((iso, "sleep"), {}).get("data", {})
         hrv = latest.get((iso, "hrv_daily"), {}).get("data", {})
-        stress = latest.get((iso, "stress_daily"), {}).get("data", {})
+        stress = _number(daily.get("average_stress"))
+        if stress is None:
+            stress = _number(
+                latest.get((iso, "stress_daily"), {}).get("data", {}).get("average_stress")
+            )
         segment = segments.get(iso, {})
         heart = latest.get((iso, "heart_rate_daily"), {})
         resting = None
@@ -225,9 +226,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                 "nonexercise_hr": _number(segment.get("nonexercise_avg")),
                 "nonexercise_n": segment.get("nonexercise_n"),
                 "hrv_ms": _number(hrv.get("night_average_ms")),
-                "stress": _number(daily.get("average_stress"))
-                if _number(daily.get("average_stress")) is not None
-                else _number(stress.get("average_stress")),
+                "stress": stress,
                 "sleep_score": _number(sleep.get("sleep_score")),
                 "body_battery_charged": _number(daily.get("body_battery_charged")),
                 "training_load": round(loads[iso], 1)
@@ -243,7 +242,6 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                 else None,
             }
         )
-        day += timedelta(days=1)
     return {
         "contract_version": "1",
         "timezone": settings.timezone,

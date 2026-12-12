@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
+import { checkDemo, openStatus, routeStatus } from "./demo.mjs";
 
 const CARD = "#maintenance-status-panel";
 
@@ -24,25 +24,10 @@ function maintenance(status = "completed", diskState = "normal") {
 
 test.beforeEach(checkDemo);
 
-async function routeMaintenance(page, value) {
-    await page.route("**/api/v1/status", async (route) => {
-        const response = await route.fetch(), payload = await response.json();
-        if (value === undefined) delete payload.maintenance;
-        else payload.maintenance = typeof value === "function" ? value() : value;
-        await route.fulfill({ response, json: payload });
-    });
-}
-
-async function openStatus(page) {
-    await page.goto("/sleep?view=status");
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator(CARD)).toBeVisible();
-}
-
 test("maintenance missing metadata and absent run preserve other status cards", async ({ page }) => {
     let value;
-    await routeMaintenance(page, () => value);
-    await openStatus(page);
+    await routeStatus(page, "maintenance", () => value);
+    await openStatus(page, CARD);
     await expect(page.locator(CARD)).toContainText("暂无维护信息");
     await expect(page.getByRole("heading", { name: "采集资源", exact: true })).toBeVisible();
     value = { ...maintenance(), state: "not_run", latest: null };
@@ -58,8 +43,8 @@ for (const [status, label] of [
     ["failed", "本轮维护失败"], ["interrupted", "维护已中断"], ["blocked", "维护暂未执行"],
 ]) {
     test(`maintenance ${status} preserves last verified backup evidence`, async ({ page }) => {
-        await routeMaintenance(page, maintenance(status));
-        await openStatus(page);
+        await routeStatus(page, "maintenance", maintenance(status));
+        await openStatus(page, CARD);
         const card = page.locator(CARD);
         await expect(card).toContainText(label);
         await expect(card).toContainText("3 份");
@@ -76,8 +61,8 @@ for (const [status, label] of [
 
 test("disk restrictions describe write protection without claiming lost data", async ({ page }) => {
     let value = maintenance();
-    await routeMaintenance(page, () => value);
-    await openStatus(page);
+    await routeStatus(page, "maintenance", () => value);
+    await openStatus(page, CARD);
     for (const [state, label] of [["normal", "空间正常"], ["warning", "空间预警"], ["restricted", "空间不足，限制大任务"], ["critical", "空间临界，暂停新数据写入"], ["unknown", "空间状态未确认"]]) {
         value = maintenance("blocked", state);
         await page.locator("#refresh-button").click();
@@ -89,8 +74,8 @@ test("disk restrictions describe write protection without claiming lost data", a
 
 test("offsite distinguishes no destination, verified path, SSH and export failure", async ({ page }) => {
     let value = maintenance();
-    await routeMaintenance(page, () => value);
-    await openStatus(page);
+    await routeStatus(page, "maintenance", () => value);
+    await openStatus(page, CARD);
     const card = page.locator(CARD);
     await expect(card).toContainText("尚未配置");
     value = { ...maintenance(), offsite: { status: "verified", mode: "path", location_verified: false, last_success_at: "2026-11-16T20:03:00Z" } };
@@ -114,8 +99,8 @@ test("offsite distinguishes no destination, verified path, SSH and export failur
 });
 
 test("unavailable manifest isolates its card and does not invent verified backups", async ({ page }) => {
-    await routeMaintenance(page, { ...maintenance(), state: "unavailable", error_code: "maintenance_state_unavailable" });
-    await openStatus(page);
+    await routeStatus(page, "maintenance", { ...maintenance(), state: "unavailable", error_code: "maintenance_state_unavailable" });
+    await openStatus(page, CARD);
     const card = page.locator(CARD);
     await expect(card).toContainText("维护记录暂不可用");
     await expect(card).toContainText("不会因刷新页面执行修复、删除或恢复");
@@ -134,8 +119,8 @@ test("maintenance drops injected errors, paths, identifiers and invalid quantiti
         retained_count: secret, retained_bytes: -1, over_budget: secret, location_verified: true };
     value.schedule.installation_state = "installed";
     value.schedule.next_planned_at = secret;
-    await routeMaintenance(page, value);
-    await openStatus(page);
+    await routeStatus(page, "maintenance", value);
+    await openStatus(page, CARD);
     const card = page.locator(CARD);
     await expect(card).toContainText("维护状态未确认");
     await expect(card).toContainText("空间状态未确认");
@@ -150,11 +135,11 @@ test("maintenance refresh is readonly and narrow screen details stay accessible"
     value.backups.retention_over_budget = true;
     const methods = [];
     page.on("request", (request) => { if (request.url().includes("/api/")) methods.push(request.method()); });
-    await routeMaintenance(page, () => value);
+    await routeStatus(page, "maintenance", () => value);
     await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("Maintenance must not persist health data"); }; });
     for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 860 });
-        await openStatus(page);
+        await openStatus(page, CARD);
         await expect(page.locator(CARD)).toContainText("最新有效副本仍受保护");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }

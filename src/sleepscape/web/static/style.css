@@ -699,6 +699,7 @@ main {
     cursor: pointer;
 }
 .legend input {
+    flex-shrink: 0;
     accent-color: var(--teal);
     width: 12px;
     height: 12px;
@@ -858,7 +859,6 @@ main {
 .environment-event-detail { flex-basis: 100%; min-width: 0; }
 .event-icon.sound { background: #eee9f6; }
 .legend label[data-source="environment"] { max-width: 100%; overflow-wrap: anywhere; }
-.legend input { flex-shrink: 0; }
 @media (max-width: 600px) {
     .environment-overview { padding: 12px 10px; margin: 12px 0; }
     .environment-status { padding: 20px 18px; }
@@ -944,11 +944,8 @@ main {
 .event-help summary { cursor: pointer; color: #4a5e78; font-weight: 550; }
 .event-help p { margin-top: 8px; max-width: 76ch; }
 .event-empty { padding: 20px 0; }
-.event-icon { flex-shrink: 0; }
-.event-main { min-width: 0; overflow-wrap: anywhere; }
 .clip-controls { display: inline-flex; align-items: center; gap: 6px; }
 .clip-controls select { padding: 8px 4px; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 8px; }
-.event-meta { text-align: right; }
 .events-list {
     display: grid;
     gap: 0;
@@ -969,6 +966,7 @@ main {
     font-size: 12px;
 }
 .event-icon {
+    flex-shrink: 0;
     width: 31px;
     height: 31px;
     display: grid;
@@ -988,15 +986,17 @@ main {
     border-color: #ebe5f4;
 }
 .event-main {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 5px;
     flex: 1;
 }
-.event-main small {
-    font-size: 12px;
-    color: #647684;
+.event-meta {
+    text-align: right;
 }
+.event-main small,
 .event-meta {
     font-size: 12px;
     color: #647684;
@@ -1353,9 +1353,6 @@ main {
     .brand {
         font-size: 19px;
     }
-    .brand small {
-        font-size: 12px;
-    }
     .brand-icon {
         width: 30px;
     }
@@ -1378,9 +1375,6 @@ main {
     }
     .window-time strong {
         font-size: 22px;
-    }
-    .header-meta {
-        font-size: 12px;
     }
     .secondary-metric {
         padding: 0 13px;
@@ -1418,9 +1412,6 @@ main {
     .brand {
         font-size: 20px;
     }
-    .brand small {
-        font-size: 12px;
-    }
     .brand-icon {
         width: 32px;
     }
@@ -1430,19 +1421,12 @@ main {
     }
     main {
         margin-left: 0;
-        padding: 30px 25px;
     }
     .page-header {
         margin-bottom: 24px;
     }
     .cards {
         gap: 12px;
-    }
-    .metric-label {
-        font-size: 12px;
-    }
-    .metric-value {
-        font-size: 28px;
     }
     .metric-icon {
         width: 27px;
@@ -1456,9 +1440,6 @@ main {
     }
     .status-columns {
         grid-template-columns: 1fr;
-    }
-    .page-footer {
-        font-size: 12px;
     }
 }
 @media (max-width: 640px) {
@@ -1478,7 +1459,6 @@ main {
         width: 31px;
     }
     .sidebar nav {
-        display: flex;
         gap: 0;
         justify-content: space-between;
     }
@@ -1486,8 +1466,9 @@ main {
         flex: 1;
         justify-content: center;
         border-radius: 0;
-        padding: 12px 6px;
-        color: #647684;
+        flex-direction: column;
+        gap: 4px;
+        padding: 8px 2px;
         border-bottom: 2px solid transparent;
     }
     .sidebar nav a[aria-current="page"] {
@@ -1505,17 +1486,12 @@ main {
     .page-header {
         align-items: flex-start;
         gap: 10px;
-        margin-bottom: 24px;
     }
     h1 {
         font-size: 24px;
     }
     .eyebrow {
-        font-size: 12px;
         letter-spacing: 1.6px;
-    }
-    .page-header p {
-        font-size: 12px;
     }
     .header-meta {
         flex-direction: column-reverse;
@@ -1523,7 +1499,6 @@ main {
         gap: 8px;
         max-width: 115px;
         text-align: right;
-        font-size: 12px;
         line-height: 1.6;
     }
     .icon-button {
@@ -1540,11 +1515,7 @@ main {
         font-size: 16px;
         width: 145px;
     }
-    .date-picker .weekday {
-        font-size: 12px;
-    }
     .date-caption {
-        font-size: 12px;
         width: 100%;
         padding-left: 2px;
     }
@@ -1560,15 +1531,10 @@ main {
         margin-top: 12px;
     }
     .metric-subtitle {
-        font-size: 12px;
         gap: 5px;
         min-height: 16px;
     }
-    .metric-subtitle .delta {
-        font-size: 12px;
-    }
     .source-details {
-        font-size: 12px;
         margin-top: 11px;
         padding-top: 9px;
     }
@@ -1586,7 +1552,6 @@ main {
         padding: 11px 13px;
         justify-content: space-between;
         gap: 6px;
-        font-size: 12px;
     }
     .secondary-metric:nth-child(even) {
         border-right: 0;
@@ -1607,7 +1572,6 @@ main {
         font-size: 16px;
     }
     .section-heading p {
-        font-size: 12px;
         line-height: 1.8;
     }
     .section-aside {
@@ -1632,21 +1596,14 @@ main {
         margin-top: 12px;
         margin-bottom: 13px;
     }
-    .window-caption {
-        font-size: 12px;
-    }
     .stage-legend {
         gap: 10px;
-    }
-    .stage-item {
-        font-size: 12px;
     }
     .stage-item strong {
         font-size: 12px;
         margin-left: 12px;
     }
     .stage-note {
-        font-size: 12px;
         margin-top: 15px;
     }
     .timeline-card {
@@ -1661,11 +1618,9 @@ main {
         gap: 10px;
     }
     .segmented button {
-        font-size: 12px;
         padding: 6px 8px;
     }
     .timeline-actions button {
-        font-size: 12px;
         padding: 5px 7px;
     }
     .legend {
@@ -1673,17 +1628,10 @@ main {
         padding: 0 5px;
         margin: 15px 0 5px;
     }
-    .legend label {
-        font-size: 12px;
-    }
     .chart-bottom {
-        font-size: 12px;
         margin: 0 5px;
         gap: 8px;
         line-height: 1.7;
-    }
-    .chart-bottom button {
-        font-size: 12px;
     }
     .chart-tooltip {
         font-size: 12px;
@@ -1691,7 +1639,6 @@ main {
         padding: 9px 11px;
     }
     .custom-range {
-        font-size: 12px;
         margin: 0 5px 12px;
     }
     .custom-range input {
@@ -1702,14 +1649,7 @@ main {
     .events-card {
         padding: 20px 18px;
     }
-    .event-meta {
-        font-size: 12px;
-    }
-    .event summary {
-        font-size: 12px;
-    }
     .event-detail {
-        font-size: 12px;
         gap: 10px;
     }
     .page-footer {
@@ -1734,7 +1674,6 @@ main {
         padding: 19px;
     }
     .status-metric strong {
-        font-size: 21px;
         margin: 0;
         grid-column: 2;
         grid-row: 1/3;
@@ -1747,15 +1686,6 @@ main {
     .status-section {
         padding: 20px 18px;
     }
-    .status-columns {
-        gap: 20px;
-    }
-    .status-item {
-        font-size: 12px;
-    }
-    .status-item .status-value {
-        font-size: 12px;
-    }
     .history-controls {
         gap: 13px;
     }
@@ -1766,9 +1696,6 @@ main {
     }
     .table-heading {
         padding: 19px 17px;
-    }
-    .history-period {
-        font-size: 12px;
     }
     .table-heading h2 {
         font-size: 16px;
@@ -1784,7 +1711,6 @@ main {
         height: 300px;
     }
     .notice {
-        font-size: 12px;
         padding: 11px 13px;
     }
 }
@@ -1817,7 +1743,6 @@ main {
     .secondary-metric {
         flex-direction: column;
         align-items: flex-start;
-        gap: 6px;
     }
     .timeline-card .section-heading {
         display: block;
@@ -2217,9 +2142,14 @@ main {
 
 /* Personal baseline comparisons */
 .personal-view, .personal-charts { display: grid; gap: 16px; min-width: 0; }
-.personal-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+.personal-nav-short { display: none; }
+.personal-controls { gap: 12px 20px; margin-bottom: 0; }
+.personal-controls select, .personal-controls input {
+    max-width: 100%; min-height: 36px;
+    background-color: white; border: 1px solid #becdd2; color: #203649;
+    border-radius: 7px; font: inherit; padding: 6px 8px;
+}
 .personal-controls label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.personal-controls select, .personal-controls input { max-width: 100%; min-height: 36px; padding: 4px 7px; }
 .personal-card, .personal-summary { min-width: 0; padding: clamp(12px, 2vw, 24px); margin: 0; }
 .personal-summary { border-left: 4px solid #11796d; }
 .personal-summary p { margin: 6px 0 0; }
@@ -2244,24 +2174,14 @@ main {
 .personal-table td, .personal-table th { padding: 6px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .personal-table tbody th { font-weight: normal; }
 @media (max-width: 640px) {
-    .sidebar nav a { flex-direction: column; gap: 4px; padding: 8px 2px; }
+    .personal-nav-long { display: none; }
+    .personal-nav-short { display: inline; }
     .personal-facts { grid-template-columns: 1fr; gap: 2px; }
     .personal-facts dd { margin-bottom: 6px; }
     .personal-controls { gap: 8px 12px; }
 }
 
-.personal-nav-short { display: none; }
-.personal-controls select, .personal-controls input {
-    background-color: white; border: 1px solid #becdd2; color: #203649;
-    border-radius: 7px; font: inherit; padding: 6px 8px;
-}
-@media (max-width: 640px) {
-    .personal-nav-long { display: none; }
-    .personal-nav-short { display: inline; }
-}
-
 /* Shared date axis for the personal overview. */
-.personal-view .personal-controls { margin-bottom: 0; }
 .trend-overview {
     min-width: 0;
     margin: 0;

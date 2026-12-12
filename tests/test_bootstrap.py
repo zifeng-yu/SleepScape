@@ -1,5 +1,3 @@
-import os
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -7,17 +5,10 @@ from pydantic import ValidationError
 from sleepscape.app import create_app
 from sleepscape.config import Settings
 
-
-@pytest.fixture(autouse=True)
-def isolate_configuration(monkeypatch):
-    """Keep a developer's real account paths out of the test process."""
-    for name in tuple(os.environ):
-        if name.upper().startswith(("SLEEPSCAPE_", "GARMIN_PERSONAL_API_")):
-            monkeypatch.delenv(name)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
-def test_service_starts_without_garmin_credentials(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_service_starts_without_garmin_credentials():
     settings = Settings(_env_file=None)
     with TestClient(
         create_app(settings), base_url="http://localhost", client=("127.0.0.1", 50000)
@@ -31,10 +22,7 @@ def test_service_starts_without_garmin_credentials(tmp_path, monkeypatch):
     assert not settings.garmin_token_cache.exists()
 
 
-def test_dotenv_loads_region_and_private_file_paths(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GARMIN_PERSONAL_API_BASE_URL", raising=False)
-    monkeypatch.delenv("SLEEPSCAPE_GARMIN_KEY_FILE", raising=False)
+def test_dotenv_loads_region_and_private_file_paths(tmp_path):
     (tmp_path / ".env").write_text(
         "GARMIN_PERSONAL_API_BASE_URL=https://personal.connectapi.garmin.cn\n"
         "SLEEPSCAPE_GARMIN_KEY_FILE=.secrets/test-key\n",

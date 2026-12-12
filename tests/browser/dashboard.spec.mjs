@@ -1,26 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
-
-const NIGHT = "2026-11-09";
-const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
-const timelineResponse = (response) =>
-    response.url().includes(`/nights/${NIGHT}/timeline?`) &&
-    response.status() === 200;
+import { checkDemo, NIGHT, NIGHT_URL, openNight, plotPoint, timelineResponse, visibleCanvasY } from "./demo.mjs";
 
 test.beforeEach(checkDemo);
-
-async function openNight(page) {
-    await page.goto(NIGHT_URL);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(
-        page.getByRole("heading", { name: "夜晚详情", exact: true }),
-    ).toBeVisible();
-    await expect(page.locator(".chart-canvas")).toBeVisible();
-    await expect(page.locator("#chart-shell")).toHaveAttribute(
-        "aria-busy",
-        "false",
-    );
-}
 
 function analysisPayload(night = NIGHT, overrides = {}) {
     return {
@@ -59,28 +40,6 @@ async function settleTimeline(page, action) {
     );
     await expect(page.locator(".chart-canvas")).toBeVisible();
     return payload;
-}
-
-function visibleCanvasY(page, box, offset = 80) {
-    // The expanded tracks may be taller than the viewport after scrolling.
-    // Place gestures in the visible canvas instead of an offscreen row header.
-    const top = Math.max(12, box.y + 1);
-    const bottom = Math.min(page.viewportSize().height - 12, box.y + box.height - 1);
-    return Math.max(top, Math.min(bottom, box.y + offset));
-}
-
-async function plotPoint(page, payload, timestamp, relativeY = 80) {
-    const canvas = page.locator(".chart-canvas");
-    await canvas.scrollIntoViewIfNeeded();
-    const box = await canvas.boundingBox();
-    const left = box.width < 500 ? 55 : 76;
-    const fraction =
-        (Date.parse(timestamp) - Date.parse(payload.window.start)) /
-        (Date.parse(payload.window.end) - Date.parse(payload.window.start));
-    return {
-        x: box.x + left + fraction * (box.width - left - 14),
-        y: visibleCanvasY(page, box, relativeY),
-    };
 }
 
 test("night cards preserve values, expose sources, and use icon-only date controls", async ({
@@ -637,7 +596,7 @@ for (const width of [390, 320]) {
 }
 
 test("sleep entry keeps its path while switching views", async ({ page }) => {
-    await page.goto(`/sleep?view=night&date=${NIGHT}`);
+    await page.goto(NIGHT_URL);
     await expect(page.locator("#demo-label")).toHaveText("演示数据");
     await page.locator('nav a[data-view="history"]').click();
     await expect(page).toHaveURL(/\/sleep\?.*view=history/);

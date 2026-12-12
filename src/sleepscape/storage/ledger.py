@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import stat
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -32,6 +33,40 @@ def private_directory(path, *, create=False):
     return True
 
 
+def _check_private_file(fd):
+    mode = os.fstat(fd).st_mode
+    if not stat.S_ISREG(mode) or stat.S_IMODE(mode) & 0o077:
+        raise ValueError
+
+
+def _try_lock(fd):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+@contextmanager
+def ledger_lock(data_dir, filename, *, busy, unavailable):
+    """Lock one private ledger. Only acquisition failures are translated here."""
+    fd = None
+    try:
+        try:
+            private_directory(data_dir, create=True)
+            fd = os.open(Path(data_dir) / filename, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            _check_private_file(fd)
+            acquired = _try_lock(fd)
+        except (OSError, ValueError, TypeError):
+            raise unavailable from None
+        if not acquired:
+            raise busy
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def _pairs(pairs):
     obj = {}
     for key, value in pairs:
@@ -47,9 +82,7 @@ def read_ledger(path, limit, *, missing=None):
     except FileNotFoundError:
         return missing
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ValueError
+        _check_private_file(fd)
         with os.fdopen(fd, "rb", closefd=False) as stream:
             raw = stream.read(limit + 1)
     finally:
@@ -97,10 +130,6 @@ def lock_busy(path):
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        return False
+        return not _try_lock(fd)
     finally:
         os.close(fd)

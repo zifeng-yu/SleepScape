@@ -14,6 +14,7 @@ import uvicorn
 from sleepscape import __version__
 from sleepscape.adapters.catalog import build_plan
 from sleepscape.config import Settings
+from sleepscape.domain.models import DataRequest
 from sleepscape.services.acceptance import audit
 from sleepscape.services.backup import BackupError, check_restore, create_backup
 from sleepscape.services.collection import CollectionError, collect, prepare_sync
@@ -32,6 +33,19 @@ def selected_end(value: date | None, settings: Settings) -> date:
     if end >= today:
         raise ValueError("end must be before today in the configured timezone")
     return end
+
+
+def _plan_preview(settings: Settings, requests: list[DataRequest], **details) -> dict:
+    return {
+        "region": settings.garmin_base_url,
+        "timezone": settings.timezone,
+        "planned_requests": len(requests),
+        **details,
+        "requests": [
+            {"resource": r.resource, "key": r.key, "path": r.path, "params": r.params}
+            for r in requests
+        ],
+    }
 
 
 def main() -> None:
@@ -458,19 +472,7 @@ def main() -> None:
             emit({"status": "sync_not_started", "code": str(exc)})
             raise SystemExit(1) from None
         if args.plan_only:
-            emit(
-                {
-                    "status": "plan_only",
-                    "region": settings.garmin_base_url,
-                    "timezone": settings.timezone,
-                    "planned_requests": len(plan),
-                    "plan": metadata,
-                    "requests": [
-                        {"resource": r.resource, "key": r.key, "path": r.path, "params": r.params}
-                        for r in plan
-                    ],
-                }
-            )
+            emit({"status": "plan_only", **_plan_preview(settings, plan, plan=metadata)})
             return
         if metadata.get("backfill_required"):
             emit({"status": "backfill_required", "plan": metadata})
@@ -517,20 +519,15 @@ def main() -> None:
             parser.error(str(exc))
         if args.command == "garmin-plan":
             emit(
-                {
-                    "region": settings.garmin_base_url,
-                    "timezone": settings.timezone,
-                    "planned_requests": len(plan),
-                    "note": "活动额外分页、认证和有限重试另计；此命令没有联网。",
-                    "requests": [
-                        {"resource": r.resource, "key": r.key, "path": r.path, "params": r.params}
-                        for r in plan
-                    ],
-                }
+                _plan_preview(
+                    settings, plan, note="活动额外分页、认证和有限重试另计；此命令没有联网。"
+                )
             )
             return
         try:
-            summary = collect(settings, end, args.detail_days, args.history_days, progress=emit)
+            summary = collect(
+                settings, end, args.detail_days, args.history_days, progress=emit, plan=plan
+            )
         except CollectionError as exc:
             emit({"status": "collection_not_completed", "code": str(exc)})
             raise SystemExit(1) from None

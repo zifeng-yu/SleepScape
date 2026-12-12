@@ -1,6 +1,6 @@
 /* Read-only analysis, validated reports and generation-time evidence. No HTML from models. */
 import { add, el, factList as facts } from "./dom.js";
-import { asObject as object, knownLabel as known, validCount as count } from "./format.js";
+import { asObject as object, evidenceNumber, knownLabel as known, validCount as count, validTaskDate as date } from "./format.js";
 import { reportSection, validReport } from "./report.js";
 
 const EXECUTION = {
@@ -229,20 +229,12 @@ const GARMIN_FIELDS = [
     ["previous_stress", "previous.average_stress"],
 ];
 
-const date = (value) =>
-    typeof value === "string" && /^20\d\d-\d\d-\d\d$/.test(value) &&
-        Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
-        new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
-        ? value
-        : null;
 const instant = (value) => typeof value === "string" &&
     /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
     Number.isFinite(Date.parse(value));
 const quantity = (value) => typeof value === "number" && Number.isFinite(value) &&
     value >= 0 && value <= Number.MAX_SAFE_INTEGER;
-const numberText = (value) => quantity(value)
-    ? value > 0 && value < 0.01 ? "<0.01"
-        : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value) : "未知";
+const numberText = (value) => quantity(value) ? evidenceNumber(value) : "未知";
 const coverageText = (value) => quantity(value) && value <= 1
     ? value > 0.9999 && value < 1 ? ">99.99%（未满100%）" : `${numberText(value * 100)}%`
     : "未知";

@@ -1,17 +1,15 @@
 """Bounded private collection metadata; atomic files, shared mutex and read-only recovery."""
 
-import fcntl
 import json
-import os
 import re
 import sqlite3
-import stat
-from contextlib import closing, contextmanager
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
 from sleepscape.domain.daily import ERROR_CODES, PHASES, STATUSES, ZONE
 from sleepscape.storage.ledger import (
+    ledger_lock,
     ledger_time,
     lock_busy,
     private_directory,
@@ -161,31 +159,13 @@ def defer_until(data_dir, until):
         raise DailyRuntimeError() from None
 
 
-@contextmanager
 def collection_mutex(data_dir):
-    fd = None
-    try:
-        private_directory(data_dir, create=True)
-        fd = os.open(Path(data_dir) / LOCK_FILE, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-            raise ValueError
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise DailyRuntimeError("collection_already_running") from None
-    except DailyRuntimeError:
-        if fd is not None:
-            os.close(fd)
-        raise
-    except (OSError, ValueError, TypeError):
-        if fd is not None:
-            os.close(fd)
-        raise DailyRuntimeError() from None
-    try:
-        yield
-    finally:
-        os.close(fd)
+    return ledger_lock(
+        data_dir,
+        LOCK_FILE,
+        busy=DailyRuntimeError("collection_already_running"),
+        unavailable=DailyRuntimeError(),
+    )
 
 
 def collection_busy(data_dir):

@@ -1,13 +1,12 @@
 """One current rating per wake date; opening a reader never creates a database."""
 
 import sqlite3
-from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from sleepscape.domain.morning_feeling import Feeling
 from sleepscape.storage.reader import DashboardReader, validate_dates
-from sleepscape.storage.usage import require_capacity
+from sleepscape.storage.schema import check_exact_ddl, write_transaction
 
 VALUES = ", ".join(f"'{value}'" for value in Feeling)
 SCHEMA = f"""CREATE TABLE morning_feeling (
@@ -18,19 +17,18 @@ SCHEMA = f"""CREATE TABLE morning_feeling (
 
 
 def available(connection):
-    row = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE name='morning_feeling'"
-    ).fetchone()
-    if row is None:
-        return False
-    if row[0] != SCHEMA:
-        raise ValueError("morning_feeling_schema_invalid")
-    return True
+    return check_exact_ddl(
+        connection, {"morning_feeling": SCHEMA}, ValueError("morning_feeling_schema_invalid")
+    )
+
+
+def _require_table(connection):
+    if connection is None or not available(connection):
+        raise ValueError("morning_feeling_not_prepared")
 
 
 def validate(connection):
-    if not available(connection):
-        raise ValueError("morning_feeling_not_prepared")
+    _require_table(connection)
     for day, value, stamp in connection.execute(
         "SELECT night_date,feeling,filled_at FROM morning_feeling"
     ):
@@ -42,18 +40,11 @@ def validate(connection):
 
 
 def _writer(directory: Path):
-    require_capacity(directory, "write")
-    path = directory / "sleepscape.sqlite3"
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("morning_feeling_database_unavailable")
-    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=5)
-    connection.row_factory = sqlite3.Row
-    return connection
+    return write_transaction(directory, ValueError("morning_feeling_database_unavailable"))
 
 
 def migrate(directory):
-    with closing(_writer(directory)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with _writer(directory) as connection:
         if not available(connection):
             connection.execute(SCHEMA)
 
@@ -68,8 +59,7 @@ def _record(connection, day):
 
 def read(directory, day):
     with DashboardReader(directory) as reader:
-        if reader.connection is None:
-            raise ValueError("morning_feeling_not_prepared")
+        _require_table(reader.connection)
         return _record(reader.connection, day)
 
 
@@ -93,8 +83,8 @@ def read_range(connection, start, end):
 
 
 def save(directory, day, feeling):
-    with closing(_writer(directory)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with _writer(directory) as connection:
+        _require_table(connection)
         connection.execute(
             """INSERT INTO morning_feeling(night_date, feeling, filled_at) VALUES(?,?,?)
                ON CONFLICT(night_date) DO UPDATE SET feeling=excluded.feeling,

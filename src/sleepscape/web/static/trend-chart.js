@@ -99,6 +99,20 @@ export function axisLabel(text, x, y, anchor = "start") {
     return label;
 }
 
+export function observeChart(host, signal, draw) {
+    const observer = new ResizeObserver(draw);
+    observer.observe(host);
+    signal?.addEventListener("abort", () => observer.disconnect(), { once: true });
+}
+
+export function selectDayByKey(event, current, count, select) {
+    const last = count - 1;
+    const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: last }[event.key];
+    if (!Number.isInteger(next) || last < 0) return;
+    event.preventDefault();
+    select(Math.max(0, Math.min(last, next)));
+}
+
 export function drawValueGrid(svg, ticks, yOf, left, right, labelX, format = String) {
     for (const value of ticks) {
         const y = yOf(value);
@@ -286,19 +300,10 @@ function buildPanel(cfg, days, today, select, signal) {
         if (event.pointerType === "mouse") pick(event);
     });
     overlay.addEventListener("click", pick);
-    svg.addEventListener("keydown", (event) => {
-        const index = {
-            ArrowLeft: selected - 1, ArrowRight: selected + 1, Home: 0, End: days.length - 1,
-        }[event.key];
-        if (index === undefined) return;
-        event.preventDefault();
-        select(Math.max(0, Math.min(days.length - 1, index)));
-    });
-    const observer = new ResizeObserver(([entry]) => {
+    svg.addEventListener("keydown", (event) => selectDayByKey(event, selected, days.length, select));
+    observeChart(svg, signal, ([entry]) => {
         if (entry.contentRect.width > 0) draw(entry.contentRect.width);
     });
-    observer.observe(svg);
-    signal?.addEventListener("abort", () => observer.disconnect(), { once: true });
     return { card, inspect };
 }
 
@@ -318,5 +323,3 @@ export function trendPanels(days, today, signal) {
     select(days.length - 1);
     return shell;
 }
-
-export { PANELS };

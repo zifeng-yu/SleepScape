@@ -53,21 +53,12 @@ def model_status(settings: Settings) -> dict:
         )
         if configuration_fingerprint(settings) != row["fingerprint"]:
             result["connection_state"] = "configuration_changed"
-        elif status == "verified":
-            result["connection_state"] = "verified"
-        elif status == "failed":
-            result["connection_state"] = "failed"
-    except ModelError as exc:
-        if exc.code == "model_state_unavailable":
-            result.update(
-                runtime_state="unavailable",
-                connection_state="failed",
-                last_error_code="model_state_unavailable",
-                budget={"limit": runtime.DAILY_LIMIT, "used": None, "remaining": None},
-            )
-        else:
+        elif status in {"verified", "failed"}:
+            result["connection_state"] = status
+    except Exception as exc:
+        if isinstance(exc, ModelError) and exc.code != "model_state_unavailable":
             result["connection_state"] = "configuration_changed"
-    except Exception:
+            return result
         result.update(
             runtime_state="unavailable",
             connection_state="failed",
@@ -75,6 +66,10 @@ def model_status(settings: Settings) -> dict:
             budget={"limit": runtime.DAILY_LIMIT, "used": None, "remaining": None},
         )
     return result
+
+
+def _check_payload(nonce: str) -> dict:
+    return {"ok": True, "nonce": nonce, "items": [1, 2], "note": "synthetic"}
 
 
 def _request(nonce: str) -> ModelRequest:
@@ -89,7 +84,7 @@ def _request(nonce: str) -> ModelRequest:
             "note": {"type": "string", "enum": ["synthetic"]},
         },
     }
-    payload = {"ok": True, "nonce": nonce, "items": [1, 2], "note": "synthetic"}
+    payload = _check_payload(nonce)
     return ModelRequest(
         [
             ChatMessage("system", "This is a synthetic API capability check. Return only JSON."),
@@ -117,7 +112,7 @@ def run_model_check(settings: Settings) -> dict:
             attempt_id = ledger.reserve(fingerprint, datetime.now(UTC))
             began = time.monotonic()
             usage = {}
-            failure = None
+            failure = ModelError("model_worker_failed")
             try:
                 nonce = uuid4().hex
                 request = _request(nonce)
@@ -126,30 +121,23 @@ def run_model_check(settings: Settings) -> dict:
                 value = json.loads(reply.text)
                 if not Draft202012Validator(request.output_schema).is_valid(value):
                     raise ModelError("model_check_failed")
-                if value != {"ok": True, "nonce": nonce, "items": [1, 2], "note": "synthetic"}:
+                if value != _check_payload(nonce):
                     raise ModelError("model_check_failed")
                 if configuration_fingerprint(settings) != fingerprint:
                     raise ModelError("model_configuration_invalid")
+                failure = None
             except ModelError as exc:
                 failure = exc
-            except (KeyboardInterrupt, SystemExit):
+            except Exception:
+                failure = ModelError("model_check_failed")
+            finally:
                 ledger.finish(
                     attempt_id,
                     datetime.now(UTC),
                     int((time.monotonic() - began) * 1000),
-                    error=ModelError("model_worker_failed"),
+                    error=failure,
                     usage=usage,
                 )
-                raise
-            except Exception:
-                failure = ModelError("model_check_failed")
-            ledger.finish(
-                attempt_id,
-                datetime.now(UTC),
-                int((time.monotonic() - began) * 1000),
-                error=failure,
-                usage=usage,
-            )
         status = model_status(settings)
         return {
             "status": "failed" if failure else "verified",

@@ -5,7 +5,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-import requests
 
 from sleepscape.config import Settings
 from sleepscape.domain.models import DataRequest, FetchResult, NormalizedBatch
@@ -17,17 +16,15 @@ PRIVATE_MARKER = "SYNTHETIC_PRIVATE_PAYLOAD_NOT_FOR_REPORT"
 
 
 @pytest.fixture(autouse=True)
-def no_network_or_credentials(monkeypatch):
+def no_network_or_credentials(offline_workspace, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Offline acceptance must not access network or credential text files")
 
-    monkeypatch.setattr(requests.Session, "send", forbidden)
     monkeypatch.setattr(Path, "read_text", forbidden)
 
 
 @pytest.fixture
-def populated_source(tmp_path, monkeypatch):
-    monkeypatch.delenv("GARMIN_PERSONAL_API_BASE_URL", raising=False)
+def populated_source(tmp_path):
     settings = Settings(
         _env_file=None,
         data_dir=tmp_path / "source",

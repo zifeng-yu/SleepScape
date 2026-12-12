@@ -14,6 +14,29 @@ release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
 
+def test_private_checks_use_service_account_and_selected_interpreter(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(release, "APP", tmp_path)
+    monkeypatch.setattr(release, "run", lambda *args: calls.append(args))
+    candidate = tmp_path / "candidate"
+    release.preflight(candidate)
+    release.save_backup()
+    release.check_database_compatibility(candidate)
+    for call, env in zip(calls, (candidate, tmp_path / ".venv", candidate), strict=True):
+        assert call[:-1] == (
+            "runuser",
+            "-u",
+            "sleepscape",
+            "--",
+            "env",
+            "PYTHONDONTWRITEBYTECODE=1",
+            env / "bin/python",
+            "-c",
+        )
+        assert call[-1].startswith("import os; os.umask(0o077); ")
+        compile(call[-1], "<service-check>", "exec")
+
+
 @pytest.fixture
 def installation(tmp_path, monkeypatch):
     origin, app, tools = (tmp_path / name for name in ("origin", "runtime", "tools"))

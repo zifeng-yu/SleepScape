@@ -17,6 +17,7 @@ import {
     numericText,
     signedNumericText,
     createTimeFormatter,
+    shanghaiTime,
 } from "./format.js";
 import { TimelineChart } from "./timeline.js";
 import { configureMetrics, validPreferenceID, metricItems, defaultVisible, metricColor, registeredSeries } from "./metrics.js";
@@ -46,7 +47,6 @@ const state = {
     metricsLoaded: false,
     metricsError: false,
     pendingWindow: null,
-    timezone: "Asia/Shanghai",
     status: null,
     night: null,
     timeline: null,
@@ -64,7 +64,7 @@ const state = {
     abort: null,
 };
 
-let time = createTimeFormatter(state.timezone);
+let time = shanghaiTime;
 
 function dashboardStartDate() {
     const date = state.status?.dashboard_start_date;
@@ -223,16 +223,14 @@ async function loadView(refreshStatus = false) {
                 // Existing cards and status remain usable if registry retrieval fails.
             }
         }
-        if (generation !== state.generation) return;
-        try {
-            new Intl.DateTimeFormat("zh-CN", {
-                timeZone: state.status.timezone,
-            }).format();
-            state.timezone = state.status.timezone || "Asia/Shanghai";
-        } catch {
-            state.timezone = "Asia/Shanghai";
+        const zone = status.timezone || shanghaiTime.timezone;
+        if (zone !== time.timezone) {
+            try {
+                time = createTimeFormatter(zone);
+            } catch {
+                time = shanghaiTime;
+            }
         }
-        time = createTimeFormatter(state.timezone);
         if (!state.date)
             state.date = validDate(state.status.latest_night)
                 ? state.status.latest_night
@@ -248,7 +246,7 @@ async function loadView(refreshStatus = false) {
             demo.id = "demo-label";
             $(".header-meta").prepend(demo);
         }
-        $("#footer-timezone").textContent = state.timezone;
+        $("#footer-timezone").textContent = time.timezone;
         $("#nav-status-dot").classList.toggle(
             "attention",
             !!state.status.stale,
@@ -370,7 +368,7 @@ function dateToolbar() {
         el(
             "span",
             "date-caption",
-            `醒来日期 · ${state.timezone}${start ? ` · 从${start}起展示` : ""}`,
+            `醒来日期 · ${time.timezone}${start ? ` · 从${start}起展示` : ""}`,
         ),
     );
     return root;
@@ -661,7 +659,7 @@ function timelinePanel() {
         heading(
             "身体与环境时间轴",
             "勾选指标查看变化；点选曲线查看读数和来源，空白处表示没有有效观测。",
-            state.timezone === "Asia/Shanghai" ? "北京时间 · UTC+8" : state.timezone,
+            time.timezone === "Asia/Shanghai" ? "北京时间 · UTC+8" : time.timezone,
         ),
     );
     const controls = el("div", "timeline-controls"),
@@ -702,13 +700,13 @@ function timelinePanel() {
         input.required = true;
         input.setAttribute(
             "aria-label",
-            `自定义${label}时间（${state.timezone}）`,
+            `自定义${label}时间（${time.timezone}）`,
         );
         add(form, add(el("label"), document.createTextNode(label), input));
     }
     const apply = el("button", "", "应用范围");
     apply.type = "submit";
-    add(form, apply, el("span", "", `${state.timezone} · 最多48小时`));
+    add(form, apply, el("span", "", `${time.timezone} · 最多48小时`));
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         const start = time.localToUTC(form.elements.from.value),

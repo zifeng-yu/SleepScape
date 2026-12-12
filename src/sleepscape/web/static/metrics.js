@@ -2,7 +2,6 @@
 const registry = new Map();
 const word = (value, max) => typeof value === "string" && value.length <= max &&
     !/[<>\u0000-\u001f\u007f]/.test(value);
-const finite = (value) => typeof value === "number" && Number.isFinite(value);
 
 function configureMetrics(payload) {
     const values = Array.isArray(payload?.items) ? payload.items : [];
@@ -15,7 +14,7 @@ function configureMetrics(payload) {
             !/^#[0-9a-fA-F]{6}$/.test(item.color || "")) continue;
         const axis = {};
         for (const key of ["min", "max"])
-            if (finite(item.axis?.[key])) axis[key] = item.axis[key];
+            if (Number.isFinite(item.axis?.[key])) axis[key] = item.axis[key];
         next.set(item.id, {
             id: item.id, label: item.label, unit: item.unit, source: item.source,
             color: item.color, default_visible: item.default_visible === true,
@@ -61,5 +60,5 @@ function registeredSeries(values) {
     ).slice(0, 80);
 }
 
-export { configureMetrics, metricInfo, metricItems, validSeriesID, validPreferenceID, defaultVisible,
+export { configureMetrics, metricInfo, metricItems, validPreferenceID, defaultVisible,
     metricColor, metricLabel, registeredSeries };

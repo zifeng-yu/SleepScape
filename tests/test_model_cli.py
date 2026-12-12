@@ -8,10 +8,7 @@ import pytest
 from sleepscape import cli
 from sleepscape.services import model_health
 
-
-@pytest.fixture(autouse=True)
-def local_configuration(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 def test_model_check_requires_live_without_sending(monkeypatch, capsys):

@@ -1,7 +1,7 @@
 /* Private measurements are sparse observations. Only Garmin medians form lines. */
 import { add, el, svgEl } from "./dom.js";
 import { numericText } from "./format.js";
-import { axisLabel, pathFor, range } from "./trend-chart.js";
+import { axisLabel, observeChart, pathFor, range } from "./trend-chart.js";
 
 const measurements = [
     ["ft3", "FT3", "倍"],
@@ -173,8 +173,6 @@ export function thyroidPanel(data, signal, selectDate) {
         selectDate(date);
     });
     update();
-    const observer = new ResizeObserver(draw);
-    observer.observe(host);
-    signal.addEventListener("abort", () => observer.disconnect(), {once:true});
+    observeChart(host, signal, draw);
     return {section, inspect};
 }

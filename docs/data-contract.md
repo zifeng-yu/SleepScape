@@ -142,16 +142,13 @@ SpO2的 `native` 与 `hourly_average` 使用不同序列类型和记录键，不
 
 ## 今日采集、滚动窗口与完整性
 
-常规`garmin-collect`默认7日详细/31日背景，截止昨日；7晚完整负荷验证建议7/38。
-`garmin-sync`按配置时区今天拆分资源：sleep、HRV、心率、SpO2、Body Battery和wellness详细数据可含今天，
-daily及背景摘要、压力、步数和正式活动仅到昨日。看板不再仅按日期将今天的观测标`pending`：有效值为`available`，缺失/无效/失败旧值按实际情况分别返回。夜晚保留兼容字段`is_provisional=false`，不代表上游数据永远不会修订。
+历史补采和手动同步分别采用[常规采集窗口](plans/garmin.md#常规采集资源)和[手动滚动窗口](plans/garmin.md#手动同步与今日采集)。09:00 的 `daily-run` 独立采用[每日采集运行合同](#每日采集运行合同p5)，含当天晨起身体电量的专用请求。
 
 同步计划保存`complete_day_through`、`provisional_dates`、`provisional_resources`和策略；请求审计保存`collection_state`。
-这些仍是采集覆盖及暂定口径，离线核验也保留完整日边界，与看板可用性状态分开；不证明上游同步无遗漏或手表判断正确，不修改raw来“完成”今日数据。Garmin允许编辑已记录的睡眠时间，官方依据见[Garmin方案](plans/garmin.md#官方依据与能力边界)；继续保留补采、有效修订及原始证据。
+这些字段限定采集覆盖与离线核验的完整日边界。看板按[实际观测状态](#只读api与显示降采样)展示，夜晚兼容字段 `is_provisional=false` 不代表上游同步完整、观测准确或数据不再修订。
 
 未结束的全天活动日即使已经取完当前分页，仍不能作为完整日负荷：正式`value=null`、`state=missing`、`reason=activity_day_not_finished`，保留`known_load_sum/activity_count`表示已知观测。分页不完整、负荷字段缺失等原因继续单独说明；不能把未完成日或空响应填成0。正常夜晚的“昨日运动负荷”仍使用D−1的已结束日。
-首次背景38日、日常7日回查、每隔7日宽回查38日；旧历史保留。仅整轮成功推进同步成功窗口，失败/无效响应保留旧值。
-短停机扩大窗口，超过30个已结束日未成功采集则返回明确补采窗口与命令并停止；未执行成功不能标为已补齐。
+
 看板与verify均从存量记录及请求状态回溯所需30日基线；verify以`load_evaluation_window`单列评估范围，单次coverage统计仍按采集窗口。
 
 ## 单位与语义
@@ -552,7 +549,7 @@ DFRobot旧资料中的0.0036 lx/count以及旧库系数不作为当前实现参�
 - 入睡前运动、活动和压力与睡后数据分开，不能把结果发生后的数据当原因。
 - 晨起评分、Body Battery等综合指标可能包含同夜睡眠/HRV，不能作为独立原因。
 - 声音或亮灯可能发生在醒来之后，时间重合不证明环境导致觉醒。
-- 主观恢复感、咖啡因、酒精等生活记录仍有帮助；新增LLM解读按下节双源门槛执行，不输出确定因果结论。
+- 主观恢复感、咖啡因、酒精等生活记录有助于解释背景。模型解读按[双源完整性门槛](#双源完整性门槛)执行，不输出确定因果结论。
 - 环境设备未校时记录不得冒充准确时间，补传保留采集时刻和校时状态。
 - 未校准声音指标不标为准确dBA，不用于判断是否符合专业噪声标准。
 - 原始响应与标准化一致只证明程序转换一致，不证明手表测量或睡眠判断准确。
@@ -585,7 +582,7 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 ## 每日采集运行合同（P5）
 
-`daily-run`以Asia/Shanghai自然日作为幂等键。`SLEEPSCAPE_GARMIN_LOOKBACK_DAYS=N`允许1—31，睡眠/HRV明细与摘要均在D−(N−1)…D；首日前一天仅额外补心率，独立负荷背景为D−(N+30)…D−1。停机不扩大详细窗口，窗口外补采必须显式指定。采集审计仍保留今日资源的覆盖边界，任务完成不改变上游完整性含义，也不为当日卡片统一设置待确认。
+`daily-run`以Asia/Shanghai自然日作为幂等键。`SLEEPSCAPE_GARMIN_LOOKBACK_DAYS=N` 默认 7，允许 1–31，睡眠/HRV明细与摘要均在D−(N−1)…D；首日前一天仅额外补心率，独立负荷背景为D−(N+30)…D−1。停机不扩大详细窗口，窗口外补采必须显式指定。采集审计仍保留今日资源的覆盖边界，任务完成不改变上游完整性含义，也不为当日卡片统一设置待确认。
 
 09:00 日任务额外请求一次当天的 `daily` 摘要。原始响应保留，审计标记为 `collection_state=provisional`、`wake_only=true`。仅将日期匹配且有效的 `bodyBatteryAtWakeTime` 写入标准化记录，供本轮看板和报告使用。空值或无效值不覆盖已有观测，错日期的响应记为无效且不更新记录。离线重放按同一标记执行。后续已结束日请求按原窗口更新完整摘要。
 
@@ -605,7 +602,7 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 任务`status`为running/completed/partial/failed/interrupted/deferred；`phase`为preparing/collecting/finished/deferred。completed允许某日API有效空返回，此时该日仍缺失。同日终态默认不再执行；显式`--retry`只重试非completed终态，且不得越过共享Retry-After。被锁/坏状态阻止且未产生任务时，CLI返回blocked。状态GET只读推断已退出进程的遗留running，不写恢复结果；下次显式执行在共用采集锁内持久化恢复。数据库已完成而JSON未终结时，对照run_id恢复，不重复取数。
 
-`storage/daily_runtime.py`管理私有`daily-runtime.json`（schema_version=1，至多31个任务日、128KiB）和`collection-cooldown.json`，原子写入、严格白名单、损坏/不安全权限拒绝执行。裁剪任务摘要不删除SQLite历史审计与原始数据；重试覆盖当日摘要、递增attempt，实际各次采集仍保留SQLite runs。账本与库分开保存，成套迁移与恢复规则见[运行操作](operations.md#每日采集编排)。缺项列表不枚举窗口外所有历史缺口；环境收据不受09:00触发控制。
+`storage/daily_runtime.py`管理私有`daily-runtime.json`（schema_version=1，至多31个任务日、128KiB）和`collection-cooldown.json`，原子写入、严格白名单、损坏/不安全权限拒绝执行。裁剪任务摘要不删除SQLite历史审计与原始数据；重试覆盖当日摘要、递增attempt，实际各次采集仍保留SQLite runs。账本与库分开保存，成套迁移与恢复规则见[运行手册](operations.md#自动维护与离机配置)。缺项列表不枚举窗口外所有历史缺口；环境收据不受09:00触发控制。
 
 ## 自动维护运行合同（P6）
 
@@ -653,19 +650,21 @@ source_changed为true/false/null。true表示当前来源指纹已不同；若�
 
 每通道`max_affected_span_seconds`为相邻受影响分钟区间与整分钟缺口合并后的最长跨度。它是保守影响范围，不是精确连续漏采时长；当前分钟统计无法还原每个缺秒的位置。首尾相交分钟的采样计数来自整分钟、分子分母同口径；时长覆盖与连续影响范围才裁至睡眠窗口，保留边界限制。跨boot缺口导致应有网格无法确定时不猜预期数量，不据此通过99%门槛。
 
-达到门槛但仍有缺口时：`core_ready=true`、`data_state=ready`、`quality_state=with_gaps`，轻微缺样列`warnings`及恢复性；没有环境质量缺口为`quality_state=complete`；仍有任何阻塞项为`quality_state=insufficient`，列`missing`。`complete`只描述当前必需数据的质量判定，不代表可选输入全部存在或测量医学准确。缺样不补零、不插值伪造原始数据；明确无法恢复的采样仍为unrecoverable，规则放行不改变该事实。
+存在阻塞项时，`quality_state=insufficient` 并列出 `missing`。达到门槛但仍有缺口时为 `with_gaps`，轻微缺样列入 `warnings`。其余为 `complete`，只描述必需数据的质量。缺样不补零或插值，规则放行也保留不可恢复的标记。逐夜回查期限独立于质量，见[当前检查结果](#当前检查结果与存储)。
 
 有一致锚点但误差未知可标estimated并加入clock_error_unknown，不支持秒级先后或噪声导致觉醒的判断。分期累计/时间线、评分、呼吸、SpO2、Body Battery、活动细节、历史基线、事件摘要和生活记录为可选项，缺失列optional_missing，不阻塞核心资格；检测覆盖不足不能写成整夜0次事件。
 
-缺项及质量提示统一使用`code/source/metric/date/window_start/window_end/expected/observed/recoverability/last_checked_at`；恢复性为await_sync/await_upload/unrecoverable/unknown。核心Garmin最新请求失败仅余陈旧值时仍阻塞；可选资源失败只影响对应模块。模型不自行决定是否绕过门槛。
+Garmin 核心来源最新请求失败且只剩陈旧值时仍阻塞。可选资源失败只影响对应模块。模型不能绕过门槛。
 
 ### 当前检查结果与存储
 
-evaluate_readiness(day, night, environment, now, lookback_days)是纯函数；当前策略版本见上节。服务复用Dashboard已有来源选择和负荷规则，并用同一数据库只读事务读取原始环境投影，不消费显示降采样结果。睡眠时长还必须不超过真实窗口；来源日、单位、字段与资源须匹配睡眠/夜间口径，不能以静息心率或周均HRV替代。核心来源最近请求失败而只剩旧值时阻塞；可选请求失败不会污染核心。
+服务沿用看板的来源选择和负荷规则，在同一只读事务中取得未降采样的环境投影，交给纯函数 [evaluate_readiness](../src/sleepscape/domain/analysis_readiness.py)。睡眠时长不得超过实际窗口，来源日、单位、字段与资源须匹配[双源门槛](#双源完整性门槛)。
 
-window为UTC start/end及duration_seconds，时间非法、倒置或超过24小时为null。未结束但结构有效的窗口可保留用于解释缺项，不能ready。missing和warnings的每项为code/source/metric/date/window_start/window_end/expected/observed/recoverability/last_checked_at；expected/observed仅为有限非负数、null或固定状态码，不回显源错误。昨日负荷、压力和可选活动日期为D−1，窗口为空，不冒用当夜睡眠范围。相邻同类缺项合并区间，数字累加，不跨有效分钟填平；不截断真实缺项。
+`window` 含 UTC 起止 `start/end` 及 `duration_seconds`。时间非法、倒置或超过 24 小时为 `null`。未结束但结构有效的窗口可保留用于解释缺项，不能放行。
 
-garmin_summary列必需项数、有效项数、窗口状态及各卡片状态/来源日，不包含请求正文。optional_missing单列阶段累计/分期、评分、呼吸、SpO2、Body Battery、活动细节、历史基线、声音事件与生活背景；来源不支持分期使用unsupported，与尚未记录not_provided区分。
+`missing`、`warnings` 和 `optional_missing` 各项共用 `code/source/metric/date/window_start/window_end/expected/observed/recoverability/last_checked_at`。恢复性为 `await_sync/await_upload/unrecoverable/unknown`。`expected/observed` 只取有限非负数、`null` 或固定状态码，不回显源错误。昨日负荷、压力和可选活动日期为 D−1，窗口为空。相邻同类缺项合并区间，数字累加，不跨有效分钟填平，不截断真实缺项。
+
+`garmin_summary` 列出必需项数、有效项数、窗口状态及各卡片状态和来源日，不含请求正文。分期时间线不受支持时，`optional_missing` 用 `unsupported` 与尚未记录的 `not_provided` 区分。
 
 environment_summary包含expected_windows、observed_windows、missing_windows、missing_windows_lower_bound、count_exact、expected_seconds、covered_seconds、missing_seconds、overlap_seconds、gaps和四通道channels。同boot按真实60秒网格数应有窗口，首尾只裁时间覆盖，统计仍来自整分钟。不同boot同配置可无缝衔接；跨boot缺口无法确定网格时，expected_windows/missing_windows为null、count_exact=false，保留精确缺时长与缺窗口下界，不编造启动边界。重叠和同boot错位网格不通过。缺配置/摆位或未选多来源时configuration_changed阻塞，channels各项为null，不把混合读数相加或报成全部传感器故障。
 
@@ -673,7 +672,7 @@ environment_summary包含expected_windows、observed_windows、missing_windows�
 
 全局历史未知/冲突计数不能归入某晚。分段索引核对本窗口冲突与相邻设备分钟之间的实际映射；不能证明缺口及分母时不放行。固定偏移索引或窗口冲突检查范围不确定时，有缺口且全局有未知/冲突/未更新记录仍保守阻塞。估计 UTC 附 `clock_error_unknown`；事件检测预热/检测不足只列可选项，低光工程标记保留，声音不声称校准 dBA。
 
-data_state为waiting_data/ready/expired_unanalyzed。当前上海日往前含今日N日是自动回查范围，默认7，范围1—31；窗口外为expired_unanalyzed，但core_ready仍保留实际判断，可能为true，绝不扩窗或自动调用模型。core_ready与阻塞missing为空相对应，warnings和可选缺项不直接否决资格。新增policy包含min_channel_coverage=0.99/max_affected_span_seconds=300；quality_state为complete/with_gaps/insufficient。历史摘要增加quality_state、policy_version和current_policy：旧审计不补造质量字段、不重算旧结论，只显示旧规则及待复查。
+`core_ready` 表示 `missing` 为空，警告和可选缺项不直接否决资格。`data_state` 在[每日回查窗口](#每日采集运行合同p5)内按资格返回 `ready` 或 `waiting_data`。早于窗口时返回 `expired_unanalyzed`，仍保留实际 `core_ready`，不自动扩窗或调用逐夜模型。`policy` 返回上节门槛对应的 `min_channel_coverage` 和 `max_affected_span_seconds`。旧审计不补造质量字段或重算旧结论，[历史摘要](#模型完整性与报告栏目状态合同)标出旧规则及待复查。
 
 持久化是独立显式动作：可选 `analysis_schema(version=1)`、`analysis_readiness_checks`（不可变审计）和 `analysis_readiness`（每晚最新投影）。`analysis-prepare` 先备份与恢复核验；普通启动、GET 和只读检查不建表。旧 strict 与各版 coverage 审计按原字段与原哈希读取，coverage 载荷须带 policy/quality_state/warnings，未知策略或错误字段拒绝。重新检查追加记录；同 run_id/日期/内容重复保存幂等，内容不同拒绝，按检查时间和 ID 指向最新审计。每条载荷最多 4 MiB、每批至多 31 晚；容量不足整批拒绝。
 

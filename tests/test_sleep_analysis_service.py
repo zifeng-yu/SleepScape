@@ -5,10 +5,8 @@ import json
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from urllib.request import OpenerDirector
 
 import pytest
-import requests
 from fastapi.testclient import TestClient
 from test_readiness_service import DAY, NOW, complete
 from test_readiness_service import data as readiness_data
@@ -42,13 +40,11 @@ data = readiness_data
 
 
 @pytest.fixture(autouse=True)
-def isolate(isolated_workspace, monkeypatch):
+def isolate(offline_workspace, monkeypatch):
 
     def forbidden(*args, **kwargs):
         pytest.fail("Synthetic report tests must never contact a real service")
 
-    monkeypatch.setattr(OpenerDirector, "open", forbidden)
-    monkeypatch.setattr(requests.Session, "send", forbidden)
     monkeypatch.setattr(service, "call_model", forbidden)
 
 

@@ -23,24 +23,6 @@ static uint64_t read64(const uint8_t *p) {
     uint64_t n = 0; for (unsigned i = 0; i < 8; ++i) n |= (uint64_t)p[i] << (8 * i);
     return n;
 }
-static bool safe_id(const char *value, size_t capacity) {
-    const char *end = memchr(value, 0, capacity);
-    if (!end || end == value) return false;
-    for (const char *p = value; p < end; ++p)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-              (*p >= '0' && *p <= '9') || *p == '_' || *p == '-' || *p == '.' || *p == ':'))
-            return false;
-    return true;
-}
-static bool valid_source(const sc_source_t *source) {
-    return source && safe_id(source->device_id, sizeof(source->device_id)) &&
-        safe_id(source->boot_id, sizeof(source->boot_id)) &&
-        safe_id(source->measurement_profile_id, sizeof(source->measurement_profile_id));
-}
-static bool equal_source(const sc_source_t *a, const sc_source_t *b) {
-    return !strcmp(a->device_id, b->device_id) && !strcmp(a->boot_id, b->boot_id) &&
-        !strcmp(a->measurement_profile_id, b->measurement_profile_id);
-}
 static bool durable_close(FILE *file) {
     bool ok = fflush(file) == 0;
     if (ok) ok = fsync(fileno(file)) == 0;
@@ -110,7 +92,7 @@ static bool read_header(FILE *f, uint64_t id, sc_source_t *source) {
     memcpy(source->boot_id, data + 16, sizeof(source->boot_id));
     memcpy(source->measurement_profile_id, data + 53, sizeof(source->measurement_profile_id));
     memcpy(source->device_id, data + 118, sizeof(source->device_id));
-    return valid_source(source);
+    return sc_source_valid(source);
 }
 static size_t payload_size(sc_record_type_t type) {
     switch (type) {
@@ -195,7 +177,7 @@ static bool clean_acked(sc_queue_t *q) {
 bool sc_queue_open(sc_queue_t *q, const char *prefix, const sc_source_t *source,
                    uint32_t max_bytes) {
     if (!q || !prefix || !*prefix || strlen(prefix) >= SC_QUEUE_PATH_MAX ||
-        !valid_source(source) || max_bytes < SC_QUEUE_HEADER_BYTES + SC_MINUTE_BYTES +
+        !sc_source_valid(source) || max_bytes < SC_QUEUE_HEADER_BYTES + SC_MINUTE_BYTES +
         SC_QUEUE_ENVELOPE_BYTES) return false;
     memset(q, 0, sizeof(*q)); strcpy(q->prefix, prefix); q->source = *source;
     q->max_bytes = max_bytes; q->next_id = 1;
@@ -266,6 +248,26 @@ bool sc_queue_peek(const sc_queue_t *q, uint64_t after_id, sc_queue_item_t *out)
     return false;
 }
 
+size_t sc_queue_peek_batch(const sc_queue_t *q, const char *device_id,
+                           sc_queue_item_t *out, size_t capacity, bool *device_mismatch) {
+    if (!device_mismatch) return 0;
+    *device_mismatch = false;
+    if (!device_id || !out) return 0;
+    size_t count = 0;
+    uint64_t cursor = 0;
+    while (count < capacity && sc_queue_peek(q, cursor, &out[count])) {
+        const sc_source_t *source = &out[count].source;
+        if (strcmp(source->device_id, device_id)) {
+            *device_mismatch = true;
+            break;
+        }
+        if (count && !sc_source_equal(source, &out[0].source)) break;
+        cursor = out[count].queue_id;
+        if (out[count++].type == SC_RECORD_STATUS) break;
+    }
+    return count;
+}
+
 static bool discard_oldest_segment(sc_queue_t *q) {
     if (!q->segment_count) return false;
     sc_segment_t *segment = &q->segments[0];
@@ -318,7 +320,7 @@ static bool current_source_matches(sc_queue_t *q) {
     FILE *f = fopen(path, "rb"); if (!f) return false;
     sc_source_t source;
     bool ok = read_header(f, q->segments[q->segment_count - 1].id, &source);
-    fclose(f); return ok && equal_source(&source, &q->source);
+    fclose(f); return ok && sc_source_equal(&source, &q->source);
 }
 
 bool sc_queue_append(sc_queue_t *q, sc_record_type_t type,

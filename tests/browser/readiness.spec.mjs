@@ -1,8 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { checkDemo } from "./demo.mjs";
+import { checkDemo, NIGHT, openAnalysis as open, routeAnalysis as mock } from "./demo.mjs";
 
-const NIGHT = "2026-11-09";
-const NIGHT_URL = `/sleep?view=night&date=${NIGHT}`;
 const START = "2026-11-08T22:00:00+08:00";
 const END = "2026-11-09T06:00:00+08:00";
 const CHECKED = "2026-11-09T09:05:00+08:00";
@@ -88,17 +86,6 @@ function minorGaps() {
         max_affected_span_seconds: 120, audio_missing_seconds: 23,
     });
     return payload;
-}
-
-async function mock(page, payload) {
-    await page.route("**/api/v1/nights/*/analysis", (route) => route.fulfill({ json: payload }));
-}
-
-async function open(page) {
-    await page.goto(NIGHT_URL);
-    await expect(page.locator("#demo-label")).toHaveText("演示数据");
-    await expect(page.locator("#sleep-analysis-panel")).toHaveAttribute("aria-busy", "false");
-    return page.locator("#sleep-analysis-panel");
 }
 
 test("readiness shows required gap periods, numbers and recoverability independently of model setup", async ({ page }, info) => {

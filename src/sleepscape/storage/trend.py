@@ -4,14 +4,12 @@ Reading never creates a database or schema. The caller verifies a backup before
 invoking the explicit migration; the daily job only upserts after preparation.
 """
 
-import sqlite3
-from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sleepscape.storage.reader import DashboardReader, validate_dates
-from sleepscape.storage.usage import require_capacity
+from sleepscape.storage.reader import validate_dates
+from sleepscape.storage.schema import check_exact_ddl, write_transaction
 
 SCHEMA = """CREATE TABLE daily_hr_segments (
     date TEXT NOT NULL PRIMARY KEY,
@@ -48,29 +46,17 @@ class TrendStorageError(Exception):
 
 
 def available(connection) -> bool:
-    row = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE name='daily_hr_segments'"
-    ).fetchone()
-    if row is None:
-        return False
-    if row[0] != SCHEMA:
-        raise TrendStorageError("trend_schema_invalid")
-    return True
+    return check_exact_ddl(
+        connection, {"daily_hr_segments": SCHEMA}, TrendStorageError("trend_schema_invalid")
+    )
 
 
 def _writer(directory: Path):
-    require_capacity(directory, "write")
-    path = directory / "sleepscape.sqlite3"
-    if path.is_symlink() or not path.is_file():
-        raise TrendStorageError("trend_database_unavailable")
-    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=5)
-    connection.row_factory = sqlite3.Row
-    return connection
+    return write_transaction(directory, TrendStorageError("trend_database_unavailable"))
 
 
 def migrate(directory: Path) -> None:
-    with closing(_writer(directory)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with _writer(directory) as connection:
         if not available(connection):
             connection.execute(SCHEMA)
 
@@ -138,8 +124,7 @@ def save(
     if segments["exercise_n"] + segments["nonexercise_n"] != segments["awake_n"]:
         raise TrendStorageError("trend_partition_invalid")
     stamp = (snapshot_at or datetime.now(UTC)).isoformat()
-    with closing(_writer(directory)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with _writer(directory) as connection:
         if not available(connection):
             raise TrendStorageError("trend_not_initialized")
         connection.execute(
@@ -163,8 +148,3 @@ def save(
             (day.isoformat(),),
         ).fetchone()
         return dict(row)
-
-
-def prepared(directory: Path) -> bool:
-    with DashboardReader(directory) as reader:
-        return reader.connection is not None and available(reader.connection)

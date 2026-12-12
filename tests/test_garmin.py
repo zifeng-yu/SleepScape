@@ -21,12 +21,7 @@ SYNTHETIC_SECRET = "SYNTHETIC_PRIVATE_RESPONSE_MUST_NOT_APPEAR"
 REQUEST = daily_request("sleep", date(2026, 11, 1))
 
 
-@pytest.fixture(autouse=True)
-def forbid_network(monkeypatch):
-    def fail(*args, **kwargs):
-        pytest.fail("Tests must not send network requests")
-
-    monkeypatch.setattr(requests.Session, "send", fail)
+pytestmark = pytest.mark.usefixtures("offline_workspace")
 
 
 class TrackingResponse(requests.Response):
@@ -72,10 +67,10 @@ def gateway(tmp_path):
         yield result
 
 
-def ready_client(gateway, outcomes, *, retry_after=None):
+def mock_responses(gateway, outcomes, retry_after):
     iterator = iter(outcomes)
 
-    def get(*args, **kwargs):
+    def respond(*args, **kwargs):
         outcome = next(iterator)
         gateway.session.retry_after = retry_after
         gateway.session.last_status = outcome.status_code if isinstance(outcome, HttpError) else 200
@@ -83,22 +78,18 @@ def ready_client(gateway, outcomes, *, retry_after=None):
             raise outcome
         return outcome
 
-    gateway.client = SimpleNamespace(get=Mock(side_effect=get), update_bearer_token=Mock())
+    return Mock(side_effect=respond)
+
+
+def ready_client(gateway, outcomes, *, retry_after=None):
+    gateway.client = SimpleNamespace(
+        get=mock_responses(gateway, outcomes, retry_after), update_bearer_token=Mock()
+    )
     return gateway.client
 
 
 def fake_auth(gateway, outcomes, *, retry_after=None):
-    iterator = iter(outcomes)
-
-    def obtain(*args, **kwargs):
-        outcome = next(iterator)
-        gateway.session.retry_after = retry_after
-        gateway.session.last_status = outcome.status_code if isinstance(outcome, HttpError) else 200
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    gateway.auth.obtain_token = Mock(side_effect=obtain)
+    gateway.auth.obtain_token = mock_responses(gateway, outcomes, retry_after)
     return gateway.auth.obtain_token
 
 
