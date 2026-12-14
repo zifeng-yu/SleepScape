@@ -177,9 +177,11 @@ uv run --locked sleepscape personal-trend-build \
 .venv/bin/sleepscape personal-trend-status
 ```
 
-更新未跑步日基准时可复用已有的私有逐日 CSV，并选择尚未使用的包版本和输出文件名。重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，先看参照版本，再选择近 30 或 90 日。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
+更新未跑步日基准时可复用已有的私有逐日 CSV，并选择尚未使用的包版本和输出文件名。重新导入已存的同一包只核对，不改变已选择的版本。需要回退时执行 `personal-trend-activate --version <已导入的版本号>`。包随现有数据库备份、恢复核验。私有时间标记由 `SLEEPSCAPE_PERSONAL_TREND_EVENT_DATE`（YYYY-MM-DD）和可选的 `SLEEPSCAPE_PERSONAL_TREND_EVENT_LABEL` 设置，修改后按现有流程重新加载 Web。访问 `/sleep?view=personal-trend`，选择近 30 或 90 日及截止日期。观察出现在看板起点前的日期仅用于本机生成参照。覆盖门槛与近期窗口定义见[数据合同](data-contract.md#个人趋势对照合同)。
 
-在「综合趋势」切换「相邻两周」和「标记前后」。勾选「仅比较未跑步日」后先查看每条轨道的保留天数、跑步日和背景未知日。下方「全部观测」和甲功面板仍展示全部有效日。通过「查看日值」、点按轨道或方向键对齐同一天。选中有检验的日期会同步切换「检验日」，也可从检验日反查当天观测。
+主图默认选中最近的检验日。可通过「检验日」、点按主图或左右方向键切换检验，核对图下的结果和同期观测。没有检验时可按日查看心率和 HRV。
+
+展开「历史对照与逐日数据」，在「综合趋势」切换「相邻两周」和「标记前后」。勾选「仅比较未跑步日」后，可查看每条轨道的保留天数、跑步日和背景未知日。通过「查看日值」、点按轨道或方向键对齐同一天，选中有检验的日期会同步切换「检验日」。在「逐日数据与窗口对照」中展开指标查看完整表格。主图和表格不受运动筛选影响。
 
 ### 私有甲功记录
 

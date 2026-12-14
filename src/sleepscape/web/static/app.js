@@ -185,7 +185,7 @@ async function loadView(refreshStatus = false) {
             "数据状态",
             "查看采集进度、可用字段与数据新鲜度。",
         ],
-        "personal-trend": ["PERSONAL TRENDS", "个人趋势对照", "用自己的历史范围与运动记录，观察近期变化。"],
+        "personal-trend": ["PERSONAL TRENDS", "个人趋势对照", "对照甲功检验与同期心率、HRV。时间上的变化不能单独说明病因或疗效。"],
         trend: [
             "PHYSIOLOGICAL TREND",
             "生理趋势",

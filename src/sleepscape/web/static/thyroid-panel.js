@@ -1,7 +1,7 @@
 /* Private measurements are sparse observations. Only Garmin medians form lines. */
 import { add, el, svgEl } from "./dom.js";
 import { numericText } from "./format.js";
-import { axisLabel, observeChart, pathFor, range } from "./trend-chart.js";
+import { axisLabel, observeChart, pathFor, range, selectDayByKey } from "./trend-chart.js";
 
 const measurements = [
     ["ft3", "FT3", "倍"],
@@ -25,14 +25,19 @@ function resultText(sample, key) {
     return sample[key] + " " + unit + " · " + ref;
 }
 
-function inspection(sample) {
+function inspection(sample, hasTests) {
     const summary = el("div", "thyroid-results");
-    for (const [key, label] of measurements) {
-        summary.append(add(el("div"), el("strong", "", label), resultText(sample, key)));
+    if (hasTests) {
+        for (const [key, label] of measurements) {
+            summary.append(add(el("div"), el("strong", "", label), resultText(sample, key)));
+        }
     }
     const wearable = el("div", "thyroid-context");
     for (const [key, label, unit] of wearables) {
-        const {median, n, observed} = sample.context[key];
+        const point = sample.metrics?.[key];
+        const {median, n, observed} = hasTests ? sample.context[key] : {
+            median: point.rolling, n: point.rolling_n, observed: Number.isFinite(point.value),
+        };
         let text = observed ? "样本不足" : "当日缺测";
         if (Number.isFinite(median)) text = numericText(median, 1) + " " + unit;
         wearable.append(el("span", "", label + " " + text + "（" + n + "/7）"));
@@ -49,15 +54,17 @@ function timelineDays(data, firstTest) {
     return days.concat(data.days);
 }
 
-function drawTimeline(svg, width, days, byDate, selected) {
+function drawTimeline(svg, width, days, byDate, selected, marker) {
     const left = LEFT, right = width - RIGHT, stride = 60;
     const start = Date.parse(days[0].date);
     const duration = (Date.parse(days.at(-1).date) - start) / DAY;
     const offset = d => duration ? left + (right - left) * d / duration : (left + right) / 2;
     const x = i => offset((Date.parse(days[i].date) - start) / DAY);
-    const rows = [...measurements, ...wearables];
+    const labs = byDate.size ? measurements : [];
+    const rows = [...labs, ...wearables];
     const bottom = rows.length * stride;
     svg.setAttribute("viewBox", "0 0 " + width + " " + (bottom + 26));
+    svg.style.height = (bottom + 26) + "px";
     svg.replaceChildren();
     const ticks = Math.min(duration, 9, Math.max(1, Math.floor((right - left) / 85)));
     for (let n = 0; n <= ticks; n++) {
@@ -67,19 +74,23 @@ function drawTimeline(svg, width, days, byDate, selected) {
         svg.append(axisLabel(date.slice(5), offset(d), bottom + 18, align));
     }
     days.forEach((day, i) => {
-        if (!byDate.has(day.date)) return;
-        svg.append(svgEl("line", {
-            x1:x(i), x2:x(i), y1:4, y2:bottom, class:day.date === selected ? "thyroid-active" : "trend-grid",
-        }));
+        if (byDate.has(day.date) || day.date === selected) {
+            svg.append(svgEl("line", {
+                x1:x(i), x2:x(i), y1:4, y2:bottom, class:day.date === selected ? "thyroid-active" : "trend-grid",
+            }));
+        }
+        if (day.date === marker?.date) {
+            svg.append(svgEl("line", {x1:x(i), x2:x(i), y1:2, y2:bottom, class:"overview-event"}));
+        }
     });
-    const results = measurements.map(([key]) => days.map(day => {
+    const results = labs.map(([key]) => days.map(day => {
         const sample = byDate.get(day.date);
         const upper = sample?.[key + "_range"]?.[1];
         return upper ? sample[key] / upper : null;
     }));
     const labScale = range([1, ...results.flat()]);
     rows.forEach(([key, title, unit], index) => {
-        const lab = index < measurements.length;
+        const lab = index < labs.length;
         const values = lab ? results[index] : days.map(day => day.metrics?.[key].rolling ?? null);
         const top = index * stride;
         svg.append(axisLabel(title, 0, top + 24), axisLabel(unit, 0, top + 43));
@@ -98,7 +109,7 @@ function drawTimeline(svg, width, days, byDate, selected) {
         if (!lab) svg.append(...pathFor(values, x, y, "#11796d", 2, 1));
         values.forEach((v,i) => {
             const date = days[i].date;
-            if (!Number.isFinite(v) || !byDate.has(date)) return;
+            if (!Number.isFinite(v) || (!byDate.has(date) && date !== selected)) return;
             const dot = svgEl("circle", {
                 class:lab ? "thyroid-dot":"thyroid-pair", cx:x(i), cy:y(v), r:date===selected ? 4.5 : 3,
             });
@@ -111,59 +122,70 @@ function drawTimeline(svg, width, days, byDate, selected) {
 
 export function thyroidPanel(data, signal, selectDate) {
     const source = data.thyroid;
-    if (!source || source.state === "not_configured") return null;
+    const samples = source?.state === "available" ? source.samples : [];
+    const byDate = new Map(samples.map(sample => [sample.date, sample]));
+    const hasTests = byDate.size > 0;
     const section = el("section", "card thyroid-panel");
-    const header = add(el("div","overview-heading"), el("h2","","甲功与同期观测"));
+    const title = hasTests ? "甲功与同期观测" : "心率与夜间 HRV";
+    const header = add(el("div","overview-heading"), el("h2","",title));
     section.append(header);
-    if (source.state !== "available" || !source.samples.length) {
-        const message = source.state === "available"
-            ? "所选日期范围和标记窗口内暂无甲功记录。"
-            : "甲功记录暂不可用，请核对私有文件的格式与权限。";
-        section.append(el("p","personal-caption",message));
-        return {section};
-    }
-    const byDate = new Map(source.samples.map(s => [s.date,s]));
+    const days = hasTests ? timelineDays(data, samples[0].date) : data.days;
+    const choices = hasTests ? samples : days;
     const picker = el("select");
-    picker.setAttribute("aria-label", "检验日");
-    for (const sample of source.samples) picker.add(new Option(sample.date, sample.date));
-    picker.value = source.samples.at(-1).date;
-    header.append(add(el("label","thyroid-picker"),"检验日 ",picker));
+    if (hasTests) {
+        picker.setAttribute("aria-label", "检验日");
+        for (const sample of samples) picker.add(new Option(sample.date, sample.date));
+        picker.addEventListener("change", () => selectDate(picker.value));
+        header.append(add(el("label","thyroid-picker"),"检验日 ",picker));
+    } else if (source?.state === "invalid" || source?.state === "available") {
+        section.append(el("p", "personal-caption", source.state === "invalid"
+            ? "甲功记录暂不可用，请核对私有文件的格式与权限。"
+            : "所选日期范围和标记窗口内暂无甲功记录。"));
+    }
     const values = el("div");
     values.setAttribute("aria-live","polite");
     const chart = svgEl("svg", {
-        role:"img", "aria-label":"FT3 和 FT4 按各自参考上限折算的检验点，以及同一时间轴上的睡眠心率、静息心率、夜间 HRV 七日中位数",
+        role:"group", tabindex:0,
+        "aria-label": (hasTests ? "FT3 和 FT4 相对参考上限的检验点，" : "") +
+            "睡眠心率、静息心率、夜间 HRV 七日中位数。左右键切换" + (hasTests ? "检验日" : "日期"),
     });
     const host = add(el("div","thyroid-plot"),chart);
-    const caption = el("p","personal-caption");
-    add(section,values,host,caption);
-    const days = timelineDays(data,source.samples[0].date);
+    const legend = el("div","personal-legend");
+    if (hasTests) legend.append(el("span","key-lab","甲功检验"), el("span","key-upper","参考上限"));
+    legend.append(el("span","key-roll","心率与 HRV 的 7 日中位数"));
+    const marker = days.some(day => day.date === data.event?.date) ? data.event : null;
+    if (marker) legend.append(el("span","key-event",marker.date + " " + marker.label));
+    const notes = [];
+    if (byDate.size === 1) notes.push("只有一次检验，暂无法比较甲功变化。");
+    if (hasTests) notes.push("FT3、FT4 均按各自参考上限的倍数绘制，缺少范围时只列原值。");
+    if (days !== data.days) notes.push("含标记窗口，未覆盖时段留空。");
+    notes.push("心率和 HRV 包含跑步日，括号内为 7 天中的有效天数。");
+    add(section, legend, host, values, el("p","personal-caption",notes.join("")));
+    let selected;
     function draw() {
-        if (host.clientWidth > 130) drawTimeline(chart,host.clientWidth,days,byDate,picker.value);
-    }
-    function update() {
-        const sample = byDate.get(picker.value);
-        values.replaceChildren(inspection(sample));
-        const note = byDate.size === 1 ? "此图只有一次检验，暂无法比较甲功变化。" : "";
-        const span = days === data.days ? "" : "含标记窗口，未覆盖时段留空。";
-        caption.textContent = span +
-            "甲功圆点共用倍数刻度，虚线为各次报告参考上限。缺少参考范围时仅列原值。" +
-            "心率和 HRV 使用截至当日的 7 日中位数，包含跑步日。" + note;
-        draw();
+        if (host.clientWidth > 130) drawTimeline(chart,host.clientWidth,days,byDate,selected,marker);
     }
     function inspect(date) {
-        if (!byDate.has(date)) return;
-        picker.value = date;
-        update();
+        if (hasTests && !byDate.has(date)) return;
+        selected = date;
+        const sample = hasTests ? byDate.get(date) : days.find(day => day.date === date);
+        if (hasTests) picker.value = date;
+        values.replaceChildren(sample ? inspection(sample, hasTests) : el("p","","所选日期在图外。"));
+        chart.setAttribute("aria-description",date);
+        draw();
     }
-    picker.addEventListener("change", () => selectDate(picker.value));
+    chart.addEventListener("keydown", event => {
+        const index = choices.findIndex(day => day.date === selected);
+        selectDayByKey(event, index, choices.length, i => selectDate(choices[i].date));
+    });
     chart.addEventListener("click", event => {
         const box = chart.getBoundingClientRect();
         const fraction = (event.clientX - box.left - LEFT) / (box.width - LEFT - RIGHT);
         const start = Date.parse(days[0].date);
         const time = start + fraction * (Date.parse(days.at(-1).date) - start);
         let nearest = Infinity;
-        let date = picker.value;
-        for (const day of byDate.values()) {
+        let date = selected;
+        for (const day of choices) {
             const distance = Math.abs(time - Date.parse(day.date));
             if (distance < nearest) {
                 nearest = distance;
@@ -172,7 +194,7 @@ export function thyroidPanel(data, signal, selectDate) {
         }
         selectDate(date);
     });
-    update();
+
     observeChart(host, signal, draw);
-    return {section, inspect};
+    return {section, header, latestTest: samples.at(-1)?.date, inspect};
 }

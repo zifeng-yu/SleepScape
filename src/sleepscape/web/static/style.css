@@ -2134,37 +2134,40 @@ main {
 .thyroid-results strong { margin-right: 8px; }
 .thyroid-context { width: 100%; color: #254c4b; background: #f2f7f6; padding: 8px 10px; border-radius: 6px; }
 .thyroid-panel .personal-caption { margin: 8px 0 0; line-height: 1.55; }
-.thyroid-plot svg { width: 100%; height: 326px; display: block; stroke: none; cursor: crosshair; }
+.thyroid-plot svg { width: 100%; display: block; stroke: none; cursor: crosshair; touch-action: pan-y; }
 .thyroid-upper { stroke: #a67535; stroke-width: 1; stroke-dasharray: 4 4; }
 .thyroid-active { stroke: #8499a8; stroke-width: 1; }
 .thyroid-dot { fill: #94601d; }
 .thyroid-pair { fill: #11796d; }
 
 /* Personal baseline comparisons */
-.personal-view, .personal-charts { display: grid; gap: 16px; min-width: 0; }
+.personal-view { display: grid; gap: 16px; min-width: 0; }
 .personal-nav-short { display: none; }
-.personal-controls { gap: 12px 20px; margin-bottom: 0; }
+.personal-controls { justify-content: flex-start; gap: 12px 20px; margin-bottom: 0; }
 .personal-controls select, .personal-controls input {
     max-width: 100%; min-height: 36px;
     background-color: white; border: 1px solid #becdd2; color: #203649;
     border-radius: 7px; font: inherit; padding: 6px 8px;
 }
 .personal-controls label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.personal-card, .personal-summary { min-width: 0; padding: clamp(12px, 2vw, 24px); margin: 0; }
-.personal-summary { border-left: 4px solid #11796d; }
+.personal-more { padding: 0 clamp(12px, 2vw, 24px); }
+.personal-more summary { padding: 14px 0; cursor: pointer; font-size: 16px; font-weight: 600; }
+.personal-more > summary { color: #11796d; }
+.personal-more .trend-overview { padding: 0 0 16px; border: 0; }
+.personal-more .thyroid-picker { margin: 4px 0 12px; }
+.personal-summary, .personal-card { border-top: 1px solid var(--line); }
+.personal-summary { padding-top: 16px; }
+.personal-summary .personal-caption:last-of-type { margin-bottom: 12px; }
+.personal-card[open] { padding-bottom: 18px; }
 .personal-summary p { margin: 6px 0 0; }
 .personal-caption, .personal-unit { color: var(--muted); font-size: 14px; }
-.personal-heading { display: flex; align-items: baseline; gap: 10px; }
 .personal-view h2 { margin: 0; font-size: 20px; }
 .personal-legend { display: flex; gap: 5px 16px; flex-wrap: wrap; color: var(--muted); font-size: 14px; margin: 8px 0; }
 .personal-legend span::before { display: inline-block; content: ""; vertical-align: middle; width: 15px; height: 2px; margin-right: 5px; }
-.personal-legend .key-line::before { background: #708a9c; }
+.personal-legend .key-upper::before { border-top: 2px dashed #a67535; }
+.thyroid-panel .key-lab::before { border-radius: 50%; }
 .personal-legend .key-roll::before { background: #11796d; height: 4px; }
 .personal-legend .key-band::before { background: #dfefeb; height: 10px; border: 1px solid #9dbfb5; }
-.personal-legend .key-mid::before { border-top: 2px dashed #63988c; }
-.personal-legend .key-dot::before { width: 6px; height: 6px; border-radius: 50%; background: #ac4c36; }
-.personal-plot { width: 100%; min-width: 0; }
-.personal-plot svg { display: block; width: 100%; height: 187px; fill: none; stroke: none; }
 .personal-readout { background: #f2f7f6; border-radius: 6px; padding: 8px 12px; line-height: 1.55; overflow-wrap: anywhere; }
 .personal-facts { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 6px 16px; }
 .personal-facts dt { color: var(--muted); }
@@ -2179,6 +2182,10 @@ main {
     .personal-facts { grid-template-columns: 1fr; gap: 2px; }
     .personal-facts dd { margin-bottom: 6px; }
     .personal-controls { gap: 8px 12px; }
+    .personal-controls label { align-items: flex-start; flex-direction: column; font-size: 14px; }
+    .personal-controls select, .personal-controls input { font-size: 16px; }
+    .personal-view { gap: 10px; }
+    .thyroid-panel .personal-legend { gap: 4px 12px; font-size: 13px; }
 }
 
 /* Shared date axis for the personal overview. */
@@ -2221,7 +2228,7 @@ main {
     cursor: crosshair;
     touch-action: pan-y;
 }
-.overview-plot svg:focus-visible { outline: 2px solid #168b83; outline-offset: 2px; }
+.thyroid-plot svg:focus-visible, .overview-plot svg:focus-visible { outline: 2px solid #168b83; outline-offset: 2px; }
 .overview-band { fill: #dfefeb; }
 .overview-event { stroke: #913a72; stroke-dasharray: 4 3; }
 .overview-lab { fill: #94601d; }

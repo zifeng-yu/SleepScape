@@ -4,6 +4,8 @@ import { checkDemo } from "./demo.mjs";
 test.beforeEach(checkDemo);
 const url = "/sleep?view=personal-trend&end=2026-11-09&days=30";
 
+const expand = page => page.locator(".personal-more > summary").click();
+
 test("personal comparison uses the real synthetic projection and shares date selection across plots", async ({ page }) => {
     const methods = [];
     page.on("request", (r) => { if (r.url().includes("/api/")) methods.push(r.method()); });
@@ -11,27 +13,38 @@ test("personal comparison uses the real synthetic projection and shares date sel
     await page.goto(url);
     await expect(page.locator("#demo-label")).toHaveText("演示数据");
     await expect(page.getByRole("heading", {name:"个人趋势对照"})).toBeVisible();
-    await expect(page.locator(".personal-plot svg")).toHaveCount(4);
-    const cardiac = page.locator(".personal-card").first();
-    await expect(cardiac.locator(".personal-band").first()).toBeVisible();
-    await expect(cardiac.locator(".personal-marker")).toBeVisible();
+    const chart = page.locator(".thyroid-plot svg");
+    await expect(page.locator(".personal-view svg:visible")).toHaveCount(1);
+    await expect(page.locator(".personal-card svg")).toHaveCount(0);
+    await expect(chart.locator(".overview-event")).toHaveCSS("stroke-dasharray", "4px, 3px");
+    await expect(chart).toContainText("FT3");
+    await expect(chart).toContainText("FT4");
+    await expect(chart).toContainText("睡眠心率");
+    await expect(chart).toContainText("静息心率");
+    await expect(chart).toContainText("夜间 HRV");
+    await expect(chart).not.toContainText("压力");
     for (const width of [1200, 320]) {
         await page.setViewportSize({width,height:840});
-        const svg = cardiac.locator("svg");
-        expect((await svg.boundingBox()).height).toBeGreaterThanOrEqual(180);
-        await expect.poll(() => svg.locator(".trend-axis").first().evaluate((node) =>
+        expect((await chart.boundingBox()).height).toBeGreaterThanOrEqual(300);
+        await expect.poll(() => chart.locator(".trend-axis").first().evaluate((node) =>
             parseFloat(getComputedStyle(node).fontSize) * node.getScreenCTM().a
         )).toBeGreaterThanOrEqual(13);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
-    await expect(cardiac.locator(".personal-readout")).toContainText("2026-11-09");
-    await cardiac.locator("svg").focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(page.getByLabel("查看日值")).toHaveValue("2026-11-08");
-    await expect(cardiac.locator(".personal-readout")).toContainText("2026-11-08");
-    await expect(page.getByLabel("比较方式")).toHaveCount(0);
-    await expect(page.locator(".personal-summary")).toContainText("历史未跑步日");
-    await cardiac.getByText("逐日数据与窗口对照").click();
+    await chart.press("ArrowLeft");
+    await expect(page.getByLabel("检验日", {exact:true})).toHaveValue("2026-11-07");
+    await expand(page);
+    await expect(page.getByLabel("查看日值")).toHaveValue("2026-11-07");
+    const cardiac = page.locator(".personal-card").first();
+    await expect(page.locator(".personal-card")).toHaveCount(4);
+    await expect(page.locator(".overview-band").first()).toBeVisible();
+    await expect(page.locator(".trend-overview")).toContainText("历史未跑步日");
+    await cardiac.locator("summary").click();
+    await expect(cardiac.locator(".personal-readout")).toContainText("2026-11-07");
     await expect(cardiac.getByRole("table", {name:"睡眠平均心率逐日数据"})).toBeVisible();
+    await expand(page);
+    await expect(page.locator(".personal-view svg:visible")).toHaveCount(1);
+    await expand(page);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByLabel("范围", {exact:true}).selectOption("90");
     await expect(page).toHaveURL(/days=90/);
@@ -66,7 +79,7 @@ test("old views make no personal requests and a missing package keeps daily valu
     expect(personalCalls).toHaveLength(0);
     await page.goto(url);
     await expect(page.locator(".personal-view .notice")).toContainText("尚无启用");
-    await expect(page.locator(".personal-point,.personal-outside").first()).toBeVisible();
+    await expand(page);
     await expect(page.locator(".overview-point").first()).toBeVisible();
     await expect(page.locator(".overview-band,.overview-event")).toHaveCount(0);
     await expect(page.getByRole("button", {name:"标记前后"})).toHaveCount(0);
@@ -76,6 +89,7 @@ test("old views make no personal requests and a missing package keeps daily valu
 test("overview aligns tracks, shares the selected date, and keeps filtered samples local", async ({ page }) => {
     await page.setViewportSize({width:320,height:840});
     await page.goto(url);
+    await expand(page);
     const overview = page.locator(".trend-overview");
     const lanes = overview.locator(".overview-lane");
     const pressure = lanes.last();
@@ -145,16 +159,26 @@ test("thyroid observations stay discrete, and inspecting a test date moves the d
     await expect(page.locator(".overview-readout")).toContainText("甲功检查");
     await chart.locator("svg").click({position:{x:110,y:32}});
     await expect(dates).toHaveValue("2026-10-31");
+    await expand(page);
     await page.getByLabel("查看日值").selectOption("2026-11-07");
     await expect(dates).toHaveValue("2026-11-07");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByLabel("截止日期").fill("2026-11-03");
     await expect(chart.locator(".thyroid-dot")).toHaveCount(2);
     await expect(page.locator(".thyroid-panel")).toContainText("只有一次检验");
+    await expect(dates).toHaveValue("2026-10-31");
+    await expect(page.getByLabel("查看日值")).toHaveValue("2026-10-31");
+    await expect(page.locator(".personal-view svg:visible")).toHaveCount(1);
+    await expect(chart.locator(".overview-event")).toHaveCount(0);
     await expect(page.getByRole("button", {name:"标记前后"})).toHaveCount(0);
     await page.getByLabel("截止日期").fill("2026-10-28");
     await expect(page.locator(".thyroid-panel")).toContainText("暂无甲功记录");
-    await expect(chart).toHaveCount(0);
+    await expect(chart.locator(".thyroid-dot")).toHaveCount(0);
+    await expect(chart).not.toContainText("FT3");
+    await expect(chart).toContainText("静息心率");
+    await expect(page.locator(".personal-view svg:visible")).toHaveCount(1);
+    await chart.locator("svg").press("ArrowLeft");
+    await expect(page.getByLabel("查看日值")).toHaveValue("2026-10-27");
 });
 
 test("earlier tests and recent results share a scale without joining separated windows", async ({page}) => {
@@ -195,4 +219,29 @@ test("earlier tests and recent results share a scale without joining separated w
             path.getBBox().x <= firstX && path.getBBox().x + path.getBBox().width > firstX + 1);
     });
     expect(gap).toBe(false);
+});
+
+test("missing or invalid labs keep a usable wearable timeline without fabricated test dates", async ({page}) => {
+    for (const state of ["not_configured", "invalid"]) {
+        await page.route("**/api/v1/personal-trend?*", async route => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.thyroid = {state, samples:[]};
+            for (const [i,day] of data.days.entries()) {
+                Object.assign(day.metrics.sleep_avg_hr, {value:60+i, rolling:57+i, rolling_n:7});
+            }
+            await route.fulfill({response, json:data});
+        }, {times:1});
+        await page.goto(url);
+        const chart = page.locator(".thyroid-plot svg");
+        await expect(chart).toBeVisible();
+        await expect(chart.locator(".trend-series").first()).toBeVisible();
+        await expect(page.getByLabel("检验日", {exact:true})).toHaveCount(0);
+        await expect(chart.locator(".thyroid-upper,.thyroid-dot")).toHaveCount(0);
+        await expect(page.getByText(/甲功记录暂不可用/)).toHaveCount(state === "invalid" ? 1 : 0);
+        await chart.press("ArrowLeft");
+        await expect(page.getByLabel("查看日值")).toHaveValue("2026-11-08");
+        await expand(page);
+        await expect(page.locator(".overview-readout")).toContainText("2026-11-08");
+    }
 });
