@@ -4,7 +4,6 @@ import sqlite3
 import time
 from datetime import UTC, date, datetime, timedelta
 
-from sleepscape.domain.analysis_readiness import evaluate_readiness
 from sleepscape.domain.daily import instant
 from sleepscape.domain.dashboard_dates import require_visible_night
 from sleepscape.domain.sleep_features import build_sleep_input
@@ -14,8 +13,8 @@ from sleepscape.models.base import ModelError
 from sleepscape.models.settings import configuration_fingerprint, load_model_settings
 from sleepscape.resources.weekly_review import parse_output, request_for, resource_digest
 from sleepscape.services.model_call import call_model
-from sleepscape.services.readiness import _environment, _semantic
-from sleepscape.services.sleep_analysis import CORRECTION_ERRORS, MAX_RETRY_WAIT, RETRY_ERRORS
+from sleepscape.services.readiness import _semantic, evaluate_in_snapshot
+from sleepscape.services.sleep_analysis import CORRECTION_ERRORS, RETRY_ERRORS, retry_delay
 from sleepscape.services.views import DashboardService
 from sleepscape.storage import model_runtime as runtime
 from sleepscape.storage import weekly_review as store
@@ -38,16 +37,13 @@ def _names(days):
 
 def _snapshot(settings, reader, days, clock, *, historical=False):
     view = DashboardService(settings)
-    view._now = lambda: clock
-    context = view.readiness_context(reader, days[0], days[-1])
+    context = view.readiness_context(reader, days[0], days[-1], now=clock)
     _, feelings = read_range(reader.connection, days[0], days[-1])
     entries, origins, groups = [], [], {}
     failures = []
     for day in days:
-        night = view.readiness_night(reader, day, context=context)
-        environment = _environment(settings, reader, night, clock)
-        result = evaluate_readiness(
-            day, night, environment, now=clock, lookback_days=max(7, settings.garmin_lookback_days)
+        night, environment, result = evaluate_in_snapshot(
+            view, reader, context, day, clock, lookback_days=max(7, settings.garmin_lookback_days)
         )
         if not result["core_ready"]:
             failures.append(
@@ -230,10 +226,9 @@ def _generate(settings, days, clock, now_fn, ledger, *, caller, deadline):
         store.finish(directory, end, "failed", error.code)
         validation_event(request, error)
         result = _status("failed", code=error.code, calls=1)
-        delay = error.retry_after if error.retry_after is not None else 1
-        if error.code in RETRY_ERRORS and (error.retryable or error.code in CORRECTION_ERRORS):
-            if delay <= MAX_RETRY_WAIT:
-                result["retry_delay"] = delay
+        delay = retry_delay(error)
+        if delay is not None:
+            result["retry_delay"] = delay
         return result
     duration = int((time.monotonic() - began) * 1000)
     ledger.finish(request_id, now_fn(), duration, usage=usage)

@@ -2,12 +2,13 @@
 
 from datetime import date, timedelta
 
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import visible_start
 
 
 def review_dates(end: date, dashboard_start: date | None) -> list[date]:
     first = visible_start(max(date(2000, 1, 1), end - timedelta(days=6)), dashboard_start)
-    return [first + timedelta(days=offset) for offset in range((end - first).days + 1)]
+    return dates(first, end)
 
 
 def night_observations(payload):

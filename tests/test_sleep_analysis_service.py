@@ -445,6 +445,21 @@ def test_insufficient_data_has_no_attempt_or_model_request(configured):
     assert runtime.budget(runtime.read_state(settings.data_dir), NOW)["used"] == 0
 
 
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (ModelError("rate_limited", retryable=True, retry_after=0), 0),
+        (ModelError("rate_limited", retryable=True, retry_after=30), 30),
+        (ModelError("rate_limited", retryable=True, retry_after=31), None),
+        (ModelError("request_timeout"), None),
+        (ModelError("authentication_failed", retryable=True), None),
+        (ModelError("output_schema_mismatch"), 1),
+    ],
+)
+def test_shared_report_retry_delay(error, expected):
+    assert service.retry_delay(error) == expected
+
+
 def test_model_refusal_error_is_recorded_without_coercive_retry(prepared):
     settings, _ = prepared
     calls = []

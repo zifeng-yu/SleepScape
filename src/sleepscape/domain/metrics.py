@@ -1,7 +1,5 @@
 """The single public registry of supported timeline metrics; no I/O or mutable globals."""
 
-from copy import deepcopy
-
 _METRICS = (
     ("heart_rate", "心率", "bpm", "garmin", "#dc635d", 0, True, {}, ("native",)),
     ("hrv", "HRV", "ms", "garmin", "#8067bd", 0, True, {}, ("native",)),
@@ -44,30 +42,29 @@ _METRICS = (
 )
 
 
-def metric_registry() -> dict:
+def _definition(row) -> dict:
+    metric, label, unit, source, color, precision, visible, axis, types = row
     return {
-        "version": "1",
-        "items": [
-            {
-                "id": metric,
-                "label": label,
-                "unit": unit,
-                "source": source,
-                "color": color,
-                "precision": precision,
-                "default_visible": visible,
-                "axis": deepcopy(axis),
-                "series_types": list(types),
-                "aggregation": "minute" if source == "environment" else "sample",
-                "missing_policy": "gap",
-            }
-            for metric, label, unit, source, color, precision, visible, axis, types in _METRICS
-        ],
+        "id": metric,
+        "label": label,
+        "unit": unit,
+        "source": source,
+        "color": color,
+        "precision": precision,
+        "default_visible": visible,
+        "axis": dict(axis),
+        "series_types": list(types),
+        "aggregation": "minute" if source == "environment" else "sample",
+        "missing_policy": "gap",
     }
 
 
+def metric_registry() -> dict:
+    return {"version": "1", "items": [_definition(row) for row in _METRICS]}
+
+
 def metric_definition(metric: str) -> dict:
-    for item in metric_registry()["items"]:
-        if item["id"] == metric:
-            return item
+    for row in _METRICS:
+        if row[0] == metric:
+            return _definition(row)
     raise ValueError("unknown_metric")

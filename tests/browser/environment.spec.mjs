@@ -100,6 +100,19 @@ test("all four environment tracks and peak selection survive URL reload without 
     await expect(page.locator("#environment-panel")).toContainText("不代表四通道齐全");
 });
 
+test("saved preferences retain the last allowed series and reject malformed groups", async ({ page }) => {
+    const hidden = [...Array(79).fill("unknown:native"), "heart_rate:native", "hrv:native"];
+    const visible = ["sound_relative:minute_peak", "sound_relative:minute_mean:invalid", "spo2:bad"];
+    await openNight(page, NIGHT_URL + "&" + new URLSearchParams({hidden, visible}));
+    await expect(page.locator('#timeline-legend label[data-metric="heart_rate"] input')).not.toBeChecked();
+    await expect(page.locator('#timeline-legend label[data-metric="hrv"] input')).toBeChecked();
+    await expect(page.locator('#timeline-legend input[data-series-id^="sound_relative:minute_peak:"]')).toBeChecked();
+    await page.locator('#timeline-legend label[data-metric="hrv"] input').uncheck();
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("hidden")).toBe("heart_rate:native,hrv:native");
+    expect(params.get("visible")).toBe("sound_relative:minute_peak");
+});
+
 test("shared hover uses actual minute windows and preserves gaps, partial audio and detector warmup", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await openNight(page);

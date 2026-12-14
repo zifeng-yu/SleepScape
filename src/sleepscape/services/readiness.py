@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sleepscape.config import Settings
 from sleepscape.domain.analysis_readiness import evaluate_readiness
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.daily import instant, schedule, window
 from sleepscape.json_codec import canonical_json
 from sleepscape.services.backup import backup_and_check_restore
@@ -83,19 +84,25 @@ def _environment(settings, reader, night, clock):
         return EnvironmentViewService(settings).timeline(start, end, reader=environment)
 
 
+def evaluate_in_snapshot(view, reader, context, day, clock, *, lookback_days):
+    """Use the caller's transaction and clock for both sources and the policy check."""
+    night = view.readiness_night(reader, day, context=context)
+    environment = _environment(view.settings, reader, night, clock)
+    result = evaluate_readiness(day, night, environment, now=clock, lookback_days=lookback_days)
+    return night, environment, result
+
+
 def evaluate_night(settings: Settings, day: date, *, now: datetime | None = None) -> dict:
     """Compute current facts in a single database read snapshot, without migration or writes."""
     if type(day) is not date or not 2000 <= day.year <= 2100:
         raise ValueError("invalid_analysis_date")
     clock = instant(now if now is not None else datetime.now(UTC))
     view = DashboardService(settings)
-    view._now = lambda: clock
     try:
         with DashboardReader(settings.data_dir) as reader:
-            night = view.readiness_night(reader, day)
-            environment = _environment(settings, reader, night, clock)
-            result = evaluate_readiness(
-                day, night, environment, now=clock, lookback_days=settings.garmin_lookback_days
+            context = view.readiness_context(reader, day, day, now=clock)
+            night, environment, result = evaluate_in_snapshot(
+                view, reader, context, day, clock, lookback_days=settings.garmin_lookback_days
             )
             result["source_fingerprint"] = _fingerprint(night, environment, result)
             return result
@@ -153,7 +160,7 @@ def check_readiness(
         days = [day]
     else:
         first, last = (date.fromisoformat(period[key]) for key in ("start_date", "end_date"))
-        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        days = dates(first, last)
     if persist:
         with DashboardReader(settings.data_dir) as reader:
             if reader.connection is None or not analysis_available(reader.connection):

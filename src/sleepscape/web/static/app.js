@@ -20,7 +20,7 @@ import {
     shanghaiTime,
 } from "./format.js";
 import { TimelineChart } from "./timeline.js";
-import { configureMetrics, validPreferenceID, metricItems, defaultVisible, metricColor, registeredSeries } from "./metrics.js";
+import { configureMetrics, readPreferences, validPreferenceID, metricItems, defaultVisible, metricColor, registeredSeries } from "./metrics.js";
 import { environmentPanel, environmentStatusPanel } from "./environment.js";
 import { disposeEventAudio, eventsPanel as renderEventsPanel, revealEvent } from "./events.js";
 import { dailyStatusPanel } from "./daily.js";
@@ -88,12 +88,8 @@ function readURL() {
     state.date = validDate(params.get("date")) ? params.get("date") : null;
     state.personalEnd = validDate(params.get("end")) ? params.get("end") : null;
     state.personalDays = params.get("days") === "90" ? 90 : 30;
-    // Preserve every allowed ID plus separators when restoring all 80 series.
-    const seriesIDs = (name) => new Set((params.get(name) || "").slice(0, 80 * 221)
-        .split(",").slice(0, 80).filter((value) => state.metricsLoaded
-            ? validPreferenceID(value) : /^[a-z0-9_:-]{1,220}$/.test(value)));
-    state.hidden = seriesIDs("hidden");
-    state.visible = seriesIDs("visible");
+    state.hidden = readPreferences(params.get("hidden"), state.metricsLoaded);
+    state.visible = readPreferences(params.get("visible"), state.metricsLoaded);
     state.historyDays = params.get("days") === "30" ? 30 : 7;
 }
 function writeURL(replace = false) {
@@ -803,8 +799,11 @@ function timelineLegend(seriesList, emptyReason) {
             id: key, default_visible: type !== "minute_peak" && defaultVisible({metric})};
         const hidden = (item) => state.hidden.has(key) || state.hidden.has(item.id) ||
             (!state.visible.has(key) && !state.visible.has(item.id) && !defaultVisible(item));
-        for (const item of members) if (hidden(item)) effectiveHidden.add(item.id);
-        const shown = members.filter((item) => !hidden(item)).length;
+        let shown = 0;
+        for (const item of members) {
+            if (hidden(item)) effectiveHidden.add(item.id);
+            else shown++;
+        }
         const label = el("label"), input = el("input"), dot = el("span", "legend-dot");
         input.type = "checkbox";
         input.dataset.seriesId = series.id;

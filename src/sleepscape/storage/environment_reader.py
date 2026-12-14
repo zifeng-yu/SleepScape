@@ -13,11 +13,11 @@ from sleepscape.domain.environment_time import utc_to_us
 from sleepscape.storage.environment import ENVIRONMENT_TABLES, EnvironmentError
 from sleepscape.storage.environment_index import INDEX_TABLES, index_available
 from sleepscape.storage.environment_segments import read_segments, window_conflict
-from sleepscape.storage.reader import StorageReadError, validate_window
+from sleepscape.storage.reader import ReadSnapshot, StorageReadError, validate_window
 
 _RECORD = TypeAdapter(Record)
 _CLEAN = "b.source_revision=b.indexed_revision AND b.anchor_revision=b.indexed_anchor_revision"
-_SELECT = """
+_SELECT = f"""
 SELECT t.*, r.mono_start_ms, r.mono_end_ms, r.received_at,
        r.payload_json, p.payload_json AS profile_json,
        b.mapping_version AS active_mapping_version, b.indexed_revision AS time_index_revision
@@ -28,15 +28,10 @@ JOIN environment_records AS r ON r.device_id=t.device_id AND r.boot_id=t.boot_id
 JOIN environment_profiles AS p ON p.device_id=t.device_id AND p.profile_id=t.profile_id
 WHERE t.utc_start_us>=? AND t.utc_start_us<? AND t.utc_end_us>?
  AND t.time_quality IN ('synced','estimated')
- AND b.source_revision=b.indexed_revision AND b.anchor_revision=b.indexed_anchor_revision
+ AND {_CLEAN}
 """
 _ORDER = " ORDER BY t.utc_start_us,t.utc_end_us,t.device_id,t.boot_id,t.record_type,t.seq LIMIT ?"
 WINDOW_SQL = _SELECT + _ORDER
-
-
-def instant_us(value: datetime) -> int:
-    """Re-export the shared domain conversion for index query callers."""
-    return utc_to_us(value)
 
 
 def _json_list(value: str) -> list[str]:
@@ -46,13 +41,11 @@ def _json_list(value: str) -> list[str]:
     return result
 
 
-class EnvironmentReader:
+class EnvironmentReader(ReadSnapshot):
     """One snapshot per request. No migration, rebuilding, creating, or implicit collection."""
 
     def __init__(self, data_dir: Path, *, connection: sqlite3.Connection | None = None):
-        self._owns_connection = connection is None
-        self.path = Path(data_dir) / "sleepscape.sqlite3"
-        self.connection: sqlite3.Connection | None = connection
+        super().__init__(data_dir, connection=connection)
         self.state = "not_initialized"
         self.algorithm: str | None = None
         self.index_version: int | None = None
@@ -65,13 +58,7 @@ class EnvironmentReader:
                 return self
             if not self.path.is_file():
                 raise StorageReadError("environment_storage_unavailable")
-            if self._owns_connection:
-                self.connection = sqlite3.connect(
-                    self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3
-                )
-                self.connection.row_factory = sqlite3.Row
-                self.connection.execute("PRAGMA query_only=ON")
-                self.connection.execute("BEGIN")
+            self._open(timeout=3)
             tables = {
                 row[0]
                 for row in self.connection.execute(
@@ -101,20 +88,9 @@ class EnvironmentReader:
             self.close()
             raise
 
-    def __exit__(self, *_):
-        self.close()
-
-    def close(self):
-        if self.connection is not None:
-            if self._owns_connection:
-                self.connection.close()
-            self.connection = None
-
     def _query(self, sql: str, values=()):
-        if self.connection is None:
-            return []
         try:
-            return self.connection.execute(sql, values).fetchall()
+            return super()._query(sql, values)
         except sqlite3.Error:
             raise StorageReadError("environment_storage_unavailable") from None
 
@@ -162,11 +138,10 @@ class EnvironmentReader:
         }
         if self.state != "available":
             return result
+        start_us, end_us = utc_to_us(start), utc_to_us(end)
         if self.algorithm in SEGMENT_POLICIES:
-            result["window_clock_conflict"] = window_conflict(
-                self.connection, instant_us(start), instant_us(end)
-            )
-        values: tuple = (instant_us(start) - MAX_WINDOW_US, instant_us(end), instant_us(start))
+            result["window_clock_conflict"] = window_conflict(self.connection, start_us, end_us)
+        values: tuple = (start_us - MAX_WINDOW_US, end_us, start_us)
         sql = WINDOW_SQL
         if device_id is not None:
             sql = (

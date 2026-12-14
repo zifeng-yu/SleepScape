@@ -1,32 +1,16 @@
 """A coherent, read-only snapshot for private evidence and report comparisons."""
 
 import hashlib
-import sqlite3
-from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 
-from sleepscape.domain.analysis_readiness import evaluate_readiness
 from sleepscape.domain.daily import instant
 from sleepscape.domain.sleep_features import build_sleep_input
 from sleepscape.json_codec import canonical_json
 from sleepscape.resources import validate_sleep_input
-from sleepscape.services.readiness import _environment, _fingerprint, _semantic
+from sleepscape.services.readiness import _fingerprint, _semantic, evaluate_in_snapshot
 from sleepscape.services.views import DashboardService
 from sleepscape.storage.morning_feeling import read_range
 from sleepscape.storage.reader import DashboardReader
-
-
-@contextmanager
-def _snapshot_reader(settings, connection):
-    previous_factory = connection.row_factory if connection is not None else None
-    if connection is not None:
-        connection.row_factory = sqlite3.Row
-    try:
-        with DashboardReader(settings.data_dir, connection=connection) as reader:
-            yield reader
-    finally:
-        if connection is not None:
-            connection.row_factory = previous_factory
 
 
 def read_snapshot(
@@ -44,15 +28,12 @@ def read_snapshot(
         raise ValueError("invalid_analysis_date")
     clock = instant(now if now is not None else datetime.now(UTC))
     view = DashboardService(settings)
-    view._now = lambda: clock
-    with _snapshot_reader(settings, connection) as reader:
+    with DashboardReader(settings.data_dir, connection=connection) as reader:
         context = view.readiness_context(
-            reader, day - timedelta(days=30) if historical_baselines else day, day
+            reader, day - timedelta(days=30) if historical_baselines else day, day, now=clock
         )
-        night = view.readiness_night(reader, day, context=context)
-        environment = _environment(settings, reader, night, clock)
-        readiness = evaluate_readiness(
-            day, night, environment, now=clock, lookback_days=settings.garmin_lookback_days
+        night, environment, readiness = evaluate_in_snapshot(
+            view, reader, context, day, clock, lookback_days=settings.garmin_lookback_days
         )
         readiness["source_fingerprint"] = _fingerprint(night, environment, readiness)
         baselines = [

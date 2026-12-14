@@ -8,11 +8,12 @@ from zoneinfo import ZoneInfo
 
 from sleepscape.config import Settings
 from sleepscape.domain.analysis_readiness import POLICY_VERSION
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import require_visible_night, visible_start
 from sleepscape.domain.downsample import minmax_downsample
 from sleepscape.domain.metrics import metric_definition
 from sleepscape.domain.sleep_review import review_summary, sleep_offsets
-from sleepscape.domain.training_load import load_comparison
+from sleepscape.domain.training_load import baseline_dates, load_comparison, load_history_start
 from sleepscape.services.daily import daily_status
 from sleepscape.services.environment_dashboard import environment_status, environment_timeline
 from sleepscape.services.maintenance import maintenance_status
@@ -185,8 +186,8 @@ class _Context:
         for attempt in attempts:
             begin = max(start, date.fromisoformat(attempt["start_date"]))
             finish = min(end, date.fromisoformat(attempt["end_date"]))
-            for offset in range((finish - begin).days + 1):
-                key = (attempt["resource"], (begin + timedelta(days=offset)).isoformat())
+            for day in dates(begin, finish):
+                key = (attempt["resource"], day.isoformat())
                 self.latest[key] = attempt
                 if attempt["status"] in SUCCESS:
                     self.success[key] = attempt
@@ -296,9 +297,8 @@ class _Context:
 
 def _comparison(context, day):
     target = day - timedelta(days=1)
-    baseline_start = day - timedelta(days=31)
     current = context.day_load(target)
-    baseline = [context.day_load(baseline_start + timedelta(days=i)) for i in range(30)]
+    baseline = [context.day_load(value) for value in baseline_dates(target)]
     comparison = load_comparison(
         [{"date": item["source_date"], "load": item["value"]} for item in [current, *baseline]],
         target.isoformat(),
@@ -306,7 +306,7 @@ def _comparison(context, day):
     state, reason = "available", None
     if current["value"] is None:
         state, reason = "missing", "target_load_missing"
-    elif comparison["baseline_valid_days"] < 30:
+    elif comparison["baseline_valid_days"] < comparison["baseline_required_days"]:
         state, reason = "missing", "baseline_incomplete"
     elif comparison["baseline_mean"] == 0:
         state, reason = "unavailable", "baseline_zero"
@@ -496,10 +496,9 @@ class DashboardService:
             "quality": sorted(set(quality)),
         }
 
-    def readiness_context(self, reader, first, last):
-        return _Context(
-            reader, first - timedelta(days=31), last, self._now().astimezone(self.zone).date()
-        )
+    def readiness_context(self, reader, first, last, *, now=None):
+        today = (now or self._now()).astimezone(self.zone).date()
+        return _Context(reader, load_history_start(first), last, today)
 
     def readiness_night(
         self, reader: DashboardReader, day: date, *, context=None, optional=True
@@ -566,9 +565,7 @@ class DashboardService:
     def night(self, day: date) -> dict | None:
         require_visible_night(day, self.settings.dashboard_start_date)
         with DashboardReader(self.settings.data_dir) as reader:
-            context = _Context(
-                reader, day - timedelta(days=31), day, self._now().astimezone(self.zone).date()
-            )
+            context = self.readiness_context(reader, day, day)
             result = self._night(context, day)
             if not result["garmin_sleep_available"]:
                 start = datetime.combine(day - timedelta(days=1), time(18), self.zone)
@@ -621,12 +618,7 @@ class DashboardService:
                     **({"review": None} if include_review else {}),
                 }
             now = self._now()
-            context = _Context(
-                reader,
-                days[-1] - timedelta(days=31),
-                last,
-                now.astimezone(self.zone).date(),
-            )
+            context = self.readiness_context(reader, days[-1], last, now=now)
             try:
                 checked = read_bulk(
                     self.settings.data_dir,

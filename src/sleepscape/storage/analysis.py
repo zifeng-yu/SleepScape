@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import UUID
 
-from sleepscape.domain.analysis_readiness import READABLE_COVERAGE_POLICIES
+from sleepscape.domain.analysis_readiness import ANALYSIS_CHANNELS, READABLE_COVERAGE_POLICIES
 from sleepscape.json_codec import canonical_json
 from sleepscape.storage.repository import secure_database_files
 from sleepscape.storage.schema import check_optional_ddl, cursor_dicts, fact_database
@@ -46,7 +46,6 @@ _POLICY_FIELDS = {
         for version in READABLE_COVERAGE_POLICIES
     },
 }
-_CHANNELS = {"temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative"}
 _CHANNEL_FIELDS = {
     "expected_windows",
     "valid_windows",
@@ -281,7 +280,10 @@ def _validate_coverage_summaries(value):
         seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
         if abs(seconds - gap["seconds"]) > 1e-6:
             _fail()
-    if type(summary["channels"]) is not dict or set(summary["channels"]) != _CHANNELS:
+    if (
+        type(summary["channels"]) is not dict
+        or summary["channels"].keys() != ANALYSIS_CHANNELS.keys()
+    ):
         _fail()
     for name, channel in summary["channels"].items():
         if channel is None:

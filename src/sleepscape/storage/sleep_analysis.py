@@ -7,10 +7,9 @@ import hashlib
 import json
 import re
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from sleepscape.json_codec import canonical_json
 from sleepscape.models.base import ERROR_CODES as MODEL_ERROR_CODES
@@ -534,21 +533,6 @@ def read_attempts(data_dir, night_date, *, input_hash=None, connection=None):
             else (_day(night_date),),
         ).fetchall()
         return [_attempt(c, row[0]) for row in ids]
-
-    return _read(data_dir, connection, query) or []
-
-
-def read_attempted_nights(data_dir, day, *, connection=None):
-    """All reserved nights on a Shanghai day, independent of the rolling window."""
-
-    def query(c):
-        start = datetime.combine(date.fromisoformat(_day(day)), time.min, ZoneInfo("Asia/Shanghai"))
-        ids = c.execute(
-            "SELECT attempt_id FROM analysis_attempts WHERE started_at>=? AND started_at<? "
-            "ORDER BY started_at,attempt_id",
-            (_instant(start), _instant(start + timedelta(days=1))),
-        ).fetchall()
-        return sorted({_attempt(c, row[0])["night_date"] for row in ids})
 
     return _read(data_dir, connection, query) or []
 

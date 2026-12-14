@@ -174,11 +174,10 @@ def _span(reader, first, last, today, zone):
         resource = attempt["resource"]
         if resource not in TREND_RESOURCES:
             continue
-        day = max(first, date.fromisoformat(attempt["start_date"]))
-        final = min(last, date.fromisoformat(attempt["end_date"]))
-        while day <= final:
+        begin = max(first, date.fromisoformat(attempt["start_date"]))
+        finish = min(last, date.fromisoformat(attempt["end_date"]))
+        for day in dates(begin, finish):
             latest[day][resource] = attempt
-            day += timedelta(days=1)
     health, exercise = {}, {}
     for day in dates(first, last):
         iso = day.isoformat()

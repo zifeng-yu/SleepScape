@@ -2,9 +2,9 @@
 
 import time
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from sleepscape.domain.analysis_readiness import POLICY_VERSION
+from sleepscape.domain.calendar import dates
 from sleepscape.domain.daily import instant, window
 from sleepscape.domain.sleep_features import SleepAnalysisError
 from sleepscape.domain.weekly_review import night_observations
@@ -28,7 +28,6 @@ from sleepscape.storage import sleep_analysis as store
 from sleepscape.storage.model_exchange import logged_request, validation_event
 from sleepscape.storage.reader import DashboardReader, StorageReadError
 
-ZONE = ZoneInfo("Asia/Shanghai")
 MAX_NIGHT_ATTEMPTS = 10
 MAX_RETRY_WAIT = 30
 STOP_ERRORS = frozenset(
@@ -43,32 +42,30 @@ STOP_ERRORS = frozenset(
         "model_key_permissions",
     }
 )
-RETRY_ERRORS = (
-    frozenset(
-        {
-            "network_error",
-            "request_timeout",
-            "service_unavailable",
-            "rate_limited",
-            "model_deadline_exceeded",
-            "model_worker_failed",
-            "invalid_response",
-            "invalid_json",
-            "output_schema_mismatch",
-            "output_truncated",
-            "analysis_output_invalid",
-            "analysis_interrupted",
-            "output_business_mismatch",
-        }
-    )
-    | OUTPUT_SCHEMA_ERRORS
-)
 CORRECTION_ERRORS = OUTPUT_SCHEMA_ERRORS | {
     "invalid_json",
     "output_truncated",
     "invalid_response",
     "output_business_mismatch",
 }
+RETRY_ERRORS = CORRECTION_ERRORS | {
+    "network_error",
+    "request_timeout",
+    "service_unavailable",
+    "rate_limited",
+    "model_deadline_exceeded",
+    "model_worker_failed",
+    "analysis_output_invalid",
+    "analysis_interrupted",
+}
+
+
+def retry_delay(error: ModelError) -> int | None:
+    """Shared eligibility and wait limit. Each report enforces its own remaining budget."""
+    if error.code not in RETRY_ERRORS or not (error.retryable or error.code in CORRECTION_ERRORS):
+        return None
+    delay = error.retry_after if error.retry_after is not None else 1
+    return delay if delay <= MAX_RETRY_WAIT else None
 
 
 def prepare_reports(settings):
@@ -362,11 +359,8 @@ def _process_night(settings, day, ledger, *, now_fn, caller, sleeper, revise=Fal
                 now=now_fn(),
             )
             validation_event(request, failure)
-            delay = failure.retry_after if failure.retry_after is not None else 1
-            eligible_retry = failure.code in RETRY_ERRORS and (
-                failure.retryable or failure.code in CORRECTION_ERRORS
-            )
-            if retry == max_attempts - 1 or not eligible_retry or delay > MAX_RETRY_WAIT:
+            delay = retry_delay(failure)
+            if retry == max_attempts - 1 or delay is None:
                 return _result(day, "failed", code=failure.code, calls=calls)
             if runtime.budget(ledger.state, now_fn())["remaining"] == 0:
                 return _result(day, "blocked_budget", code="budget_exhausted", calls=calls)
@@ -391,15 +385,18 @@ def _process_night(settings, day, ledger, *, now_fn, caller, sleeper, revise=Fal
             except Exception:
                 return False
 
-        if not publish_guard():
+        def discard_changed(attempt_id=attempt["attempt_id"], calls=calls):
             store.finish_attempt(
                 settings.data_dir,
-                attempt["attempt_id"],
+                attempt_id,
                 state="discarded_input_changed",
                 error_code="input_changed",
                 now=now_fn(),
             )
             return _result(day, "discarded_input_changed", code="input_changed", calls=calls)
+
+        if not publish_guard():
+            return discard_changed()
 
         try:
             store.publish_report(
@@ -433,14 +430,7 @@ def _process_night(settings, day, ledger, *, now_fn, caller, sleeper, revise=Fal
                 return _result(day, "complete", calls=calls)
             if exc.code != "sleep_analysis_source_changed":
                 raise
-            store.finish_attempt(
-                settings.data_dir,
-                attempt["attempt_id"],
-                state="discarded_input_changed",
-                error_code="input_changed",
-                now=now_fn(),
-            )
-            return _result(day, "discarded_input_changed", code="input_changed", calls=calls)
+            return discard_changed()
         return _result(day, "complete", calls=calls)
     return _result(day, "failed", calls=calls)
 
@@ -480,11 +470,7 @@ def run_analysis(
                 }
         if revise:
             backup_and_check_restore(settings)
-        days = (
-            [day]
-            if day is not None
-            else [today] + [first + timedelta(days=i) for i in range((today - first).days)]
-        )
+        days = [day] if day is not None else [today, *dates(first, today - timedelta(days=1))]
         with runtime.session(settings.data_dir) as ledger:
             for target in days:
                 before = physical_calls

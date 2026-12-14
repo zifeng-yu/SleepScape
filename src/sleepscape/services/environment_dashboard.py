@@ -8,7 +8,7 @@ from datetime import datetime
 from sleepscape.config import Settings
 from sleepscape.domain.environment_display import finite, reduce_windows
 from sleepscape.domain.environment_time import utc_to_us
-from sleepscape.domain.metrics import metric_definition, metric_registry
+from sleepscape.domain.metrics import metric_registry
 from sleepscape.services.environment_views import EnvironmentViewService
 from sleepscape.storage import event_audio
 
@@ -16,9 +16,7 @@ MAX_GROUPS = 8
 MAX_EVENTS = 100
 MAX_SOURCES = 32
 MAX_GAPS = 128
-_METRICS = tuple(
-    item["id"] for item in metric_registry()["items"] if item["source"] == "environment"
-)
+_METRICS = tuple(item for item in metric_registry()["items"] if item["source"] == "environment")
 _AUDIO = (
     "expected_samples",
     "observed_samples",
@@ -188,10 +186,11 @@ def environment_timeline(
         selected = [(key, records) for key, records in selected if key in selected_keys]
     series, summaries = [], []
     for (source, boot), records in selected:
-        for metric in _METRICS:
-            definition = metric_definition(metric)
+        for definition in _METRICS:
+            metric = definition["id"]
             summaries.append(_summary(records, metric))
-            for peak in [False, True] if metric == "sound_relative" else [False]:
+            for series_type in definition["series_types"]:
+                peak = series_type == "minute_peak"
                 points, previous, segment = [], None, ""
                 for row in records:
                     if (
@@ -204,7 +203,6 @@ def environment_timeline(
                     point = _point(row, metric, peak, segment)
                     points.append(point)
                     previous = row if finite(point["value"]) else None
-                series_type = "minute_peak" if peak else "minute_mean"
                 series.append(
                     {
                         "id": f"{metric}:{series_type}:{source}:{boot}",

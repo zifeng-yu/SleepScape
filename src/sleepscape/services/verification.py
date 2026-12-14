@@ -6,7 +6,7 @@ from statistics import median
 
 from sleepscape.domain.calendar import dates
 from sleepscape.domain.reconcile import reconcile
-from sleepscape.domain.training_load import load_comparison
+from sleepscape.domain.training_load import load_comparison, load_history_start
 from sleepscape.storage.repository import Repository
 
 
@@ -95,7 +95,9 @@ def display_readiness(
             hrv_fresh and night_hrv.get("night_average_ms") is not None
         )
         day_counts["previous_day_load_days"] += comparison["target_load"] is not None
-        day_counts["full_30_day_baseline_days"] += comparison["baseline_valid_days"] == 30
+        day_counts["full_30_day_baseline_days"] += (
+            comparison["baseline_valid_days"] == comparison["baseline_required_days"]
+        )
         day_counts["percentage_displayable_days"] += comparison["change_percent"] is not None
         day_counts["stage_timeline_available_days"] += bool(
             sleep_fresh and sleep.get("stage_timeline_available")
@@ -153,7 +155,7 @@ def verify(repository: Repository) -> dict:
     plan = run["plan"]
     first, last, detail = plan["history_start"], plan["end_date"], plan["detail_start"]
     complete_day = min(plan.get("complete_day_through") or last, last)
-    load_first = min(first, (date.fromisoformat(detail) - timedelta(days=31)).isoformat())
+    load_first = min(first, load_history_start(date.fromisoformat(detail)).isoformat())
     records = repository.list_records(start_date=first, end_date=last)
     attempts = repository.list_requests()
     latest = _latest_attempts(attempts, first, last)

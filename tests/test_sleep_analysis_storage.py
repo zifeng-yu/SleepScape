@@ -81,7 +81,6 @@ def test_readonly_missing_database_and_schema_never_create(tmp_path, data_dir):
     assert store.read_report(missing, DAY) is None
     assert store.read_input(missing, uuid4().hex) is None
     assert store.read_attempts(missing, DAY) == []
-    assert store.read_attempted_nights(missing, DAY) == []
     assert not missing.exists()
     assert store.read_report(data_dir, DAY) is None
     with closing(sqlite3.connect(data_dir / "sleepscape.sqlite3")) as c:
@@ -335,16 +334,14 @@ def test_invalid_output_leaves_attempt_running_and_no_report(data_dir, example, 
     assert store.read_attempts(data_dir, DAY)[0]["state"] == "running"
 
 
-def test_all_shanghai_day_attempts_count_even_outside_current_lookback(data_dir, example):
+def test_night_attempts_span_shanghai_midnight_and_filter_by_input_hash(data_dir, example):
     store.migrate_reports(data_dir)
     source = put(data_dir, example)
     for when in ("2001-01-02T15:59:59Z", "2001-01-02T16:00:00Z", "2001-01-03T15:59:59Z"):
         store.begin_attempt(data_dir, source["input_id"], request_id=uuid4().hex, now=when)
-    assert store.read_attempted_nights(data_dir, "2001-01-01") == []
-    assert store.read_attempted_nights(data_dir, "2001-01-02") == [DAY]
-    assert store.read_attempted_nights(data_dir, "2001-01-03") == [DAY]
-    assert store.read_attempted_nights(data_dir, "2001-01-04") == []
-    assert len(store.read_attempts(data_dir, DAY, input_hash=source["input_hash"])) == 3
+    attempts = store.read_attempts(data_dir, DAY)
+    assert len(attempts) == 3
+    assert store.read_attempts(data_dir, DAY, input_hash=source["input_hash"]) == attempts
     assert store.read_attempts(data_dir, DAY, input_hash="f" * 64) == []
     with pytest.raises(SleepAnalysisStorageError):
         store.read_attempts(data_dir, DAY, input_hash="")

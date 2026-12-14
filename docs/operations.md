@@ -231,7 +231,7 @@ uv run --locked sleepscape model-check --live
 
 `model-status`和`doctor`只读取非敏感配置及已保存的安全状态，对密钥仅检查文件元信息，不读内容、不联网、不建库。`model-check`没有`--live`会拒绝执行；有该参数才发送一次合成探针，核对返回模型、结构、固定值及usage，不读取或发送健康库。修改地址、模型参数或替换Key后，旧核验显示`configuration_changed`，需显式重新核验。
 
-判断某一晚是否已发布，请查看夜晚详情的“本晚报告”。“最近请求状态（共享）”也会记录合成探针和其他夜晚的调用。排查 `model_state_unavailable` 时核对 `data/model-runtime.json` 的权限和结构，保留原文件；迁移或恢复时使用同批数据库与运行账本。额度和裁剪规则见[持久预算](plans/models.md#合成检查持久预算与使用范围)。
+判断某一晚是否已发布，请查看夜晚详情的“本晚报告”。“最近请求状态（共享）”也会记录合成探针和其他夜晚的调用。排查 `model_state_unavailable` 时核对 `data/model-runtime.json` 的权限和结构，保留原文件；迁移或恢复时使用同批数据库与运行账本。额度和裁剪规则见[模型请求预算与重试](data-contract.md#模型请求预算与重试)。
 
 ## 环境时间索引与只读查询
 

@@ -2,16 +2,18 @@
 
 import copy
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from environment_samples import sample_batch, sample_profile
 
 from sleepscape.domain.environment import EnvironmentBatch
+from sleepscape.domain.environment_time import utc_to_us
 from sleepscape.storage import environment
 from sleepscape.storage.environment_index import migrate_index, rebuild_index
-from sleepscape.storage.environment_reader import WINDOW_SQL, EnvironmentReader, instant_us
-from sleepscape.storage.reader import StorageReadError
+from sleepscape.storage.environment_reader import WINDOW_SQL, EnvironmentReader
+from sleepscape.storage.reader import DashboardReader, StorageReadError
 from sleepscape.storage.repository import Repository
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
@@ -41,6 +43,21 @@ def test_missing_database_and_missing_environment_are_read_only(tmp_path):
         assert reader.state == "not_initialized"
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             reader.connection.execute("CREATE TABLE forbidden(value)")
+
+
+@pytest.mark.parametrize("reader_type", [DashboardReader, EnvironmentReader])
+def test_borrowed_connection_keeps_its_transaction_and_row_factory(seeded, reader_type):
+    directory, _, _ = seeded
+    with closing(sqlite3.connect(directory / "sleepscape.sqlite3")) as db:
+        db.execute("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="synthetic"):
+            with reader_type(directory, connection=db) as reader:
+                assert reader.connection is db
+                assert reader._query("SELECT 1 AS n")[0]["n"] == 1
+                assert db.row_factory is None
+                raise RuntimeError("synthetic")
+        assert db.in_transaction and db.row_factory is None
+        assert db.execute("PRAGMA query_only").fetchone() == (0,)
 
 
 def test_unmigrated_environment_is_reported_without_implicit_migration(tmp_path):
@@ -105,7 +122,7 @@ def test_window_is_half_open_and_uses_both_index_bounds(seeded):
         )
         plan = reader.connection.execute(
             "EXPLAIN QUERY PLAN " + WINDOW_SQL,
-            (instant_us(START) - 60_000_000, instant_us(START) + 60_000_000, instant_us(START), 2),
+            (utc_to_us(START) - 60_000_000, utc_to_us(START) + 60_000_000, utc_to_us(START), 2),
         ).fetchall()
         descriptions = " ".join(row[3] for row in plan)
         assert "environment_time_index_utc" in descriptions

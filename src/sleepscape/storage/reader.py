@@ -68,39 +68,54 @@ def _attempt(row) -> dict:
     return item
 
 
-class DashboardReader:
-    """One coherent read transaction per service call, including a missing database."""
+class ReadSnapshot:
+    """Own a read-only transaction or borrow the caller's existing snapshot."""
 
     def __init__(self, data_dir: Path, *, connection: sqlite3.Connection | None = None):
-        self._owns_connection = connection is None
         self.path = Path(data_dir) / "sleepscape.sqlite3"
-        self.connection: sqlite3.Connection | None = connection
+        self.connection = connection
+        self._owns_connection = connection is None
 
-    def __enter__(self):
-        if self.path.is_symlink() or self.path.parent.is_symlink():
-            raise StorageReadError("storage_unavailable")
-        if self._owns_connection and self.path.is_file():
-            self.connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
-            self.connection.row_factory = sqlite3.Row
-            try:
-                self.connection.execute("PRAGMA query_only = ON")
-                self.connection.execute("BEGIN")
-            except Exception:
-                self.close()
-                raise
-        return self
+    def _open(self, timeout):
+        if not self._owns_connection:
+            return
+        self.connection = sqlite3.connect(
+            self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=timeout
+        )
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA query_only=ON")
+        self.connection.execute("BEGIN")
 
     def __exit__(self, *_):
         self.close()
 
     def close(self):
-        if self.connection is not None:
-            if self._owns_connection:
-                self.connection.close()
-            self.connection = None
+        if self.connection is not None and self._owns_connection:
+            self.connection.close()
+        self.connection = None
 
     def _query(self, sql: str, values=()):
-        return self.connection.execute(sql, values).fetchall() if self.connection else []
+        if self.connection is None:
+            return []
+        # A publication guard may borrow a writer whose other queries expect tuples.
+        cursor = self.connection.execute(sql, values)
+        cursor.row_factory = sqlite3.Row
+        return cursor.fetchall()
+
+
+class DashboardReader(ReadSnapshot):
+    """One coherent read transaction per service call, including a missing database."""
+
+    def __enter__(self):
+        if self.path.is_symlink() or self.path.parent.is_symlink():
+            raise StorageReadError("storage_unavailable")
+        if self._owns_connection and self.path.is_file():
+            try:
+                self._open(timeout=5)
+            except Exception:
+                self.close()
+                raise
+        return self
 
     @property
     def present(self) -> bool:

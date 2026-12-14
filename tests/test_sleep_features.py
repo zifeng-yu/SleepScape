@@ -395,36 +395,6 @@ def test_hypothesis_factor_requires_corresponding_evidence_not_an_arbitrary_id()
         "目前无法判断哪一项影响最大。",
         "现有证据无法判断哪一项影响最大。",
         "缺采局限已保留，无法判断哪一项影响最大，仍需继续观察。",
-    ],
-)
-def test_explicit_uncertainty_about_largest_influence_is_publishable(text):
-    x = example()
-    x["output"]["summary"]["text"] += "。" + text
-    validate_sleep_output(x["output"], x["input"])
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "温度影响最大。",
-        "并非无法判断哪一项影响最大。",
-        "不能说无法判断哪一项影响最大。",
-        "无法判断哪一项影响最大，但温度影响最大。",
-        "无法判断哪一项影响最大。主要原因是温度。",
-        "无法判断哪一项影响最大。建议服用药物。",
-        "无法判断哪一项影响最大。可确诊失眠。",
-    ],
-)
-def test_uncertainty_exception_does_not_allow_ranking_or_medical_claims(text):
-    x = example()
-    x["output"]["summary"]["text"] += "。" + text
-    with pytest.raises(SleepAnalysisError, match="invalid_analysis_output"):
-        validate_sleep_output(x["output"], x["input"])
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
         "不是dBA。",
         "并非dBA。",
         "声音读数不是dBA。",
@@ -448,7 +418,7 @@ def test_uncertainty_exception_does_not_allow_ranking_or_medical_claims(text):
         "不提供用药建议，建议记录用药情况。",
     ],
 )
-def test_explicit_unit_negation_and_unknown_medication_context_are_allowed(text):
+def test_archived_summary_accepts_uncertainty_and_explicit_disclaimers(text):
     x = example()
     x["output"]["summary"]["text"] += "。" + text
     validate_sleep_output(x["output"], x["input"])
@@ -457,6 +427,13 @@ def test_explicit_unit_negation_and_unknown_medication_context_are_allowed(text)
 @pytest.mark.parametrize(
     "text",
     [
+        "温度影响最大。",
+        "并非无法判断哪一项影响最大。",
+        "不能说无法判断哪一项影响最大。",
+        "无法判断哪一项影响最大，但温度影响最大。",
+        "无法判断哪一项影响最大。主要原因是温度。",
+        "无法判断哪一项影响最大。建议服用药物。",
+        "无法判断哪一项影响最大。可确诊失眠。",
         "这是dBA。",
         "可以换算为dBA。",
         "并非不是dBA。",
@@ -482,7 +459,7 @@ def test_explicit_unit_negation_and_unknown_medication_context_are_allowed(text)
         "不提供用药建议或治疗方案。病因是噪声。",
     ],
 )
-def test_safe_clauses_do_not_hide_units_treatment_causality_numbers_or_injection(text):
+def test_archived_summary_rejects_ranking_claims_and_injection_even_after_disclaimers(text):
     x = example()
     x["output"]["summary"]["text"] += "。" + text
     with pytest.raises(SleepAnalysisError, match="invalid_analysis_output"):

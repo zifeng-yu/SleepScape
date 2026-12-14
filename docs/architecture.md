@@ -43,15 +43,15 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁
 | `domain/sleep_features.py`、`resources/`、`services/{sleep_inputs,sleep_analysis}.py`（P4） | 逐夜特征、可选睡感、输出验证、同快照、重试与唯一报告 | 外呼前结束事务；发布时复查来源，原报告保留生成时证据 |
 | `domain/{sleep_review,sleep_window,weekly_review}.py`、`services/weekly_review.py`、`storage/weekly_review.py` | 历史中位数与日历窗口、整个复盘窗口逐晚同口径取证、共享预算重试、唯一自动发布、同来源手动重读及失败审计 | 历史统计独立于模型门槛，模型阶段和页面重核逐日复用完整性检查，GET 只读；物理调用统一经 P1 账本 |
 
-依赖向业务和基础能力收敛，不让领域层反向导入服务层。Web视图与CLI核验使用相同的负荷口径；
-来源选择、时效和展示状态保留在用例层。`acceptance.py`是用户可调用的离线数据验收能力，属于正式程序。
+`storage/schema.py` 统一核对可选结构、打开既有事实库。
+`acceptance.py` 提供可独立运行的离线数据验收。
 
 | 子系统 | 模块与数据流 |
 | --- | --- |
 | 采集和看板日期 | `domain/calendar.py` 生成日期范围，`daily.py` 计算上海日任务窗口，`dashboard_dates.py` 裁剪展示范围。`training_load.py` 提供严格 30 日比较。离线核验排除失败来源，看板可展示带陈旧标记的旧值。 |
 | 环境接收 | `domain/environment.py` 和 `environment_integrity.py` 校验批次与档案。登记、令牌轮换及 USB 会话由 `services/environment*.py` 编排，`storage/environment.py` 在事务提交后确认记录。 |
 | UTC 与曲线 | `domain/environment_clock.py` 计算分段映射，`environment_time.py` 提供 UTC 运算及既有索引兼容。`storage/environment_segments.py` 持久化映射段，`environment_index.py` 负责索引事务、切换与恢复校验，`environment_reader.py` 有界查询。`services/environment_dashboard.py` 按配置与连续观测分段，复用指标注册表和分钟窗口降采样。 |
-| 核验与报告 | `domain/analysis_readiness.py` 核对未降采样的四通道和 Garmin 必需项。`services/readiness.py` 与 `analysis_views.py` 区分当前检查和历史审计。`storage/schema.py` 供检查与报告仓库核对可选结构、打开既有事实库。 |
+| 核验与报告 | 看板和环境查询共用 `storage/reader.py` 的只读快照，发布复核可借用写事务的连接。`services/readiness.py` 为完整性检查、逐夜报告和七日复盘读取同一时点的 Garmin 与未降采样环境记录。`domain/analysis_readiness.py` 定义分析通道，取证和存储校验沿用该白名单。`analysis_views.py` 区分当前检查和历史审计。 |
 | 日任务与模型 | [日任务](../src/sleepscape/services/daily.py)协调采集后的处理并分项报告状态。各阶段的触发条件见[采集编排](plans/garmin.md#每天9点的统一编排p5)，调用监督、合成探针与审计见[模型层方案](plans/models.md#参考与分层)。 |
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |

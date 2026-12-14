@@ -64,6 +64,10 @@ def test_registry_is_unique_public_immutable_and_preserves_original_ids():
     assert "min" not in metric_definition("sound_relative")["axis"]
     first["items"][0]["label"] = "mutated"
     assert metric_definition("heart_rate")["label"] == "心率"
+    humidity = metric_definition("relative_humidity_pct")
+    humidity["axis"].clear()
+    humidity["series_types"].clear()
+    assert metric_definition("relative_humidity_pct") == first["items"][5]
     with pytest.raises(ValueError, match="unknown_metric"):
         metric_definition("untrusted")
 

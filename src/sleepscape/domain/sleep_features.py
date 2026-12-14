@@ -6,6 +6,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 
 from sleepscape.domain.analysis_readiness import (
+    ANALYSIS_CHANNELS,
     LIGHT_BUS_WARNING,
     MAX_LIGHT_BUS_LOST_SAMPLES,
     POLICY_VERSION,
@@ -18,17 +19,13 @@ from sleepscape.json_codec import canonical_json
 
 MAX_INPUT_BYTES = 24 * 1024
 MORNING_FEELING_EVIDENCE_ID = "F000"
-CHANNELS = ("temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative")
 CORE_METRICS = (
     "sleep.total_minutes",
     "sleep.average_heart_rate",
     "sleep.night_average_hrv",
     "previous.training_load",
     "previous.average_stress",
-    "environment.temperature_mean",
-    "environment.humidity_mean",
-    "environment.illuminance_mean",
-    "environment.sound_energy_mean",
+    *(f"environment.{channel.name}_mean" for channel in ANALYSIS_CHANNELS.values()),
 )
 # unit, source, period, minimum, maximum; never accept caller-supplied free text metrics.
 FACT_REGISTRY = {
@@ -43,21 +40,14 @@ FACT_REGISTRY = {
 }
 for _stage in ("deep", "light", "rem", "awake", "unmeasurable"):
     FACT_REGISTRY[f"sleep.{_stage}_minutes"] = ("min", "garmin", "night", 0, 1440)
-for _metric, _unit, _low, _high in (
-    ("temperature", "degC", -80, 125),
-    ("humidity", "percent", 0, 100),
-    ("illuminance", "lx", 0, 200000),
-    ("sound_energy", "dBFS", -200, 0),
-):
-    for _stat in ("mean",) if _metric == "sound_energy" else ("min", "mean", "max"):
-        FACT_REGISTRY[f"environment.{_metric}_{_stat}"] = (
-            _unit,
-            "environment",
-            "night",
-            _low,
-            _high,
-        )
-FACT_REGISTRY["environment.sound_peak"] = ("dBFS", "environment", "night", -200, 0)
+for _channel in ANALYSIS_CHANNELS.values():
+    _limits = (_channel.unit, "environment", "night", _channel.low, _channel.high)
+    if _channel.name == "sound_energy":
+        FACT_REGISTRY["environment.sound_energy_mean"] = _limits
+        FACT_REGISTRY["environment.sound_peak"] = _limits
+    else:
+        for _stat in ("min", "mean", "max"):
+            FACT_REGISTRY[f"environment.{_channel.name}_{_stat}"] = _limits
 for _metric, _unit, _high in (
     ("sleep_total_minutes", "min", 1440),
     ("average_heart_rate", "bpm", 300),
@@ -204,7 +194,7 @@ def environment_minutes(environment, start, end):
 
 def environment_statistics(rows):
     result = {}
-    for metric in CHANNELS:
+    for metric in ANALYSIS_CHANNELS:
         points = []
         for row in rows:
             v = row["metrics"][metric]
@@ -362,25 +352,21 @@ def _build(day, night, environment, readiness, cutoff, synthetic, morning_feelin
         (CORE_METRICS[4], "previous_stress", 1),
     ):
         facts.append(_fact(metric, night["cards"][card]["value"] / scale))
-    for metric, name in zip(
-        CHANNELS, ("temperature", "humidity", "illuminance", "sound_energy"), strict=True
-    ):
+    for metric, channel in ANALYSIS_CHANNELS.items():
         _assert(stats[metric]["usable_count"] == channels[metric]["usable_count"])
         facts.append(
             _fact(
-                f"environment.{name}_mean",
+                f"environment.{channel.name}_mean",
                 stats[metric]["mean"],
                 channels[metric]["usable_count"],
                 channels[metric]["expected_count"],
             )
         )
-    for metric, name in zip(
-        CHANNELS, ("temperature", "humidity", "illuminance", "sound_energy"), strict=True
-    ):
+    for metric, channel in ANALYSIS_CHANNELS.items():
         fields = (
             [("sound_peak", "max")]
             if metric == "sound_relative"
-            else [(f"{name}_{s}", s) for s in ("min", "max")]
+            else [(f"{channel.name}_{s}", s) for s in ("min", "max")]
         )
         for label, field in fields:
             facts.append(
@@ -556,7 +542,7 @@ def _validate_input(p):
         and c["quality_state"] in {"complete", "with_gaps"}
         and (c["quality_state"] == "with_gaps") == bool(c["warnings"])
     )
-    for metric in CHANNELS:
+    for metric in ANALYSIS_CHANNELS:
         v = c["channels"][metric]
         _validate_coverage(v, True)
         _assert(v["expected_windows"] == c["environment_expected_windows"])
@@ -604,12 +590,16 @@ def _validate_input(p):
         ids.append(f["id"])
     _assert(all(name in metrics and metrics[name]["quality"] == "valid" for name in CORE_METRICS))
     _assert(metrics["sleep.total_minutes"]["value"] * 60 <= (end - start).total_seconds() + 1e-7)
-    for metric, name in zip(
-        CHANNELS, ("temperature", "humidity", "illuminance", "sound_energy"), strict=True
-    ):
-        f = metrics[f"environment.{name}_mean"]
+    for metric, channel in ANALYSIS_CHANNELS.items():
+        prefix = f"environment.{channel.name}"
+        f = metrics[f"{prefix}_mean"]
         v = c["channels"][metric]
         _assert(f["valid_n"] == v["usable_count"] and f["expected_n"] == v["expected_count"])
+        if metric != "sound_relative":
+            mean = f["value"]
+            low = metrics.get(f"{prefix}_min", {}).get("value", mean)
+            high = metrics.get(f"{prefix}_max", {}).get("value", mean)
+            _assert(low <= mean <= high)
     for name, current in (
         ("sleep_total_minutes", "sleep.total_minutes"),
         ("average_heart_rate", "sleep.average_heart_rate"),
@@ -628,17 +618,12 @@ def _validate_input(p):
         _assert(change["valid_n"] == 30 and change["expected_n"] == 30)
         expected = (metrics["previous.training_load"]["value"] / base["value"] - 1) * 100
         _validate_comparison(change, expected)
-    for name in ("temperature", "humidity", "illuminance"):
-        mean = metrics[f"environment.{name}_mean"]["value"]
-        low = metrics.get(f"environment.{name}_min", {}).get("value", mean)
-        high = metrics.get(f"environment.{name}_max", {}).get("value", mean)
-        _assert(low <= mean <= high)
     previous = start
     for row in p["timeline"]:
         left, right = _instant(row["start_at"]), _instant(row["end_at"])
         _assert(previous <= left < right <= end and right - left <= timedelta(minutes=15))
         previous = right
-        for metric in CHANNELS:
+        for metric in ANALYSIS_CHANNELS:
             v = row["coverage"][metric]
             _validate_coverage(v)
             column = {"relative_humidity_pct": "humidity_pct", "sound_relative": "sound_dbfs"}.get(

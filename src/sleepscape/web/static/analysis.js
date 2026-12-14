@@ -124,6 +124,12 @@ const ERROR = {
     current_data_unavailable: "当前数据无法读取，暂不能比较报告依据",
 
 };
+const CHANNEL_LABELS = {
+    temperature_c: "温度",
+    relative_humidity_pct: "相对湿度",
+    illuminance_lux: "光照",
+    sound_relative: "相对声音",
+};
 const METRICS = {
     "sleep.window": "睡眠起止时间",
     "sleep.total_minutes": "睡眠总时长",
@@ -134,10 +140,7 @@ const METRICS = {
     "environment.window": "整夜环境时间窗口",
     "environment.time": "环境时间映射",
     "environment.configuration": "环境设备与摆位",
-    temperature_c: "温度",
-    relative_humidity_pct: "相对湿度",
-    illuminance_lux: "光照",
-    sound_relative: "相对声音",
+    ...CHANNEL_LABELS,
     "sleep.stage_totals": "睡眠阶段累计时长",
     "sleep.stage_timeline": "睡眠分期时间区间",
     "sleep.score": "睡眠评分",
@@ -220,7 +223,6 @@ const LIMITATIONS = {
     event_detection_incomplete: "声音事件检测存在预热或覆盖不足，摘要数量不能代表整夜事件总数。",
     minor_environment_gaps: "本晚存在允许范围内的环境缺口，后续分析仍需保留这些限制。",
 };
-const CHANNELS = ["temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative"];
 const GARMIN_FIELDS = [
     ["sleep_seconds", "sleep.total_minutes"],
     ["average_heart_rate", "sleep.average_heart_rate"],
@@ -288,7 +290,7 @@ function environmentSummary(value) {
     if (data.count_exact === false) panel.append(el("p", "analysis-footnote",
         "部分分钟网格无法精确确定；未知数量不按0处理，时间缺口和数量下界分别保留。"));
     const cards = el("div", "readiness-channels"), channels = object(data.channels);
-    for (const metric of CHANNELS) {
+    for (const [metric, label] of Object.entries(CHANNEL_LABELS)) {
         const channel = object(channels[metric]), card = el("article", "readiness-channel");
         card.dataset.metric = metric;
         const sampleLabel = metric === "sound_relative" ? "有效／预期1秒窗口" : "有效／预期采样次数";
@@ -298,7 +300,7 @@ function environmentSummary(value) {
             ["最长受影响范围", `${numberText(channel.max_affected_span_seconds)}秒`],
         ];
         if (metric === "sound_relative") rows.push(["已收分钟内已知音频缺样", `${numberText(channel.audio_missing_seconds)}秒`]);
-        add(card, el("h4", "", METRICS[metric]), facts(rows));
+        add(card, el("h4", "", label), facts(rows));
         const full = el("details", "readiness-window-reference");
         add(full, el("summary", "", "完全有效分钟参考"), facts([
             ["完全有效分钟窗口", `${numberText(channel.valid_windows)} / ${numberText(channel.expected_windows)}`],

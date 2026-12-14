@@ -7,6 +7,8 @@ coverage remain visible. Boundary statistics still belong to whole minutes.
 
 import math
 from datetime import UTC, date, datetime, timedelta
+from types import MappingProxyType
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from sleepscape.domain.environment_clock import BYPASS, MAX_WINDOW_US, SEGMENT_POLICIES
@@ -23,7 +25,24 @@ MAX_LIGHT_BUS_LOST_SAMPLES = 2
 LIGHT_BUS_WARNING = "light_bus_sampling_gap"
 _MINUTE = 60_000_000
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_CHANNELS = ("temperature_c", "relative_humidity_pct", "illuminance_lux", "sound_relative")
+
+
+class AnalysisChannel(NamedTuple):
+    name: str
+    unit: str
+    low: int
+    high: int
+
+
+# Explicit evidence allowlist in fact ID order, independent of dashboard display options.
+ANALYSIS_CHANNELS = MappingProxyType(
+    {
+        "temperature_c": AnalysisChannel("temperature", "degC", -80, 125),
+        "relative_humidity_pct": AnalysisChannel("humidity", "percent", 0, 100),
+        "illuminance_lux": AnalysisChannel("illuminance", "lx", 0, 200000),
+        "sound_relative": AnalysisChannel("sound_energy", "dBFS", -200, 0),
+    }
+)
 _REQUIRED = (
     ("sleep_seconds", "sleep.total_minutes", "s", {"sleep", "sleep_summaries"}, False),
     ("average_heart_rate", "sleep.average_heart_rate", "bpm", {"sleep", "sleep_summaries"}, False),
@@ -37,19 +56,6 @@ _REQUIRED = (
         True,
     ),
 )
-_CHANNEL_ERRORS = {
-    "missing",
-    "sensor_error",
-    "bus_error",
-    "crc_error",
-    "out_of_range",
-    "partial_window",
-    "below_numeric_floor",
-    "audio_gap",
-    "dma_overflow",
-    "clipped",
-    "time_unknown",
-}
 _SAMPLING_GAP_CODES = {"missing", "sensor_error", "partial_window", "audio_gap"}
 _SEVERE_CHANNEL_CODES = {
     "bus_error",
@@ -60,6 +66,7 @@ _SEVERE_CHANNEL_CODES = {
     "clipped",
     "time_unknown",
 }
+_CHANNEL_ERRORS = _SAMPLING_GAP_CODES | _SEVERE_CHANNEL_CODES
 _LIGHT_BUS_REQUIRED = {"bus_error", "sensor_error"}
 _LIGHT_BUS_ALLOWED = _LIGHT_BUS_REQUIRED | {"partial_window", "warming", "low_light_limit"}
 
@@ -172,6 +179,9 @@ def _usable_channel(value, metric, per_minute, row):
         return False
     if valid == expected and quality & _SAMPLING_GAP_CODES:
         return False  # A declared sampling failure with no missing sample is contradictory.
+    channel = ANALYSIS_CHANNELS[metric]
+    if value.get("unit") != channel.unit:
+        return False
     if metric == "sound_relative":
         samples = [
             value.get(key) for key in ("expected_samples", "observed_samples", "valid_samples")
@@ -194,37 +204,22 @@ def _usable_channel(value, metric, per_minute, row):
         ):
             return False
         if (
-            value.get("unit") != "dBFS"
-            or value["valid_duration_ms"] != valid * 1000
+            value["valid_duration_ms"] != valid * 1000
             or value["valid_1s_count"] != valid
             or value["dma_overflow_count"] != 0
             or value["clipped_samples"] != 0
         ):
             return False
-        if not all(key in value for key in ("energy_mean_dbfs", "max_1s_rms_dbfs")):
-            return False
-        values = [value[key] for key in ("energy_mean_dbfs", "max_1s_rms_dbfs")]
-        return (
-            all(item is None for item in values)
-            if valid == 0
-            else all(_number(item) and -200 <= item <= 0 for item in values)
-            and values[0] <= values[1]
-        )
-    unit, bounds = {
-        "temperature_c": ("degC", (-80, 125)),
-        "relative_humidity_pct": ("percent", (0, 100)),
-        "illuminance_lux": ("lx", (0, 200000)),
-    }[metric]
-    if value.get("unit") != unit:
+        fields = ("energy_mean_dbfs", "max_1s_rms_dbfs")
+    else:
+        fields = ("min", "mean", "max")
+    if not all(key in value for key in fields):
         return False
-    if not all(key in value for key in ("min", "mean", "max")):
-        return False
-    values = [value[key] for key in ("min", "mean", "max")]
-    return (
-        all(item is None for item in values)
-        if valid == 0
-        else all(_number(item) for item in values)
-        and bounds[0] <= values[0] <= values[1] <= values[2] <= bounds[1]
+    values = [value[key] for key in fields]
+    if valid == 0:
+        return all(item is None for item in values)
+    return all(_number(item) and channel.low <= item <= channel.high for item in values) and (
+        values == sorted(values)
     )
 
 
@@ -630,7 +625,7 @@ class _Evaluation:
         }
         if any(left < start or right > end for left, right, _ in usable):
             self.limitations.add("minute_statistics_include_boundary_outside_sleep")
-        for metric in _CHANNELS:
+        for metric in ANALYSIS_CHANNELS:
             summary["channels"][metric] = (
                 self.channel(metric, usable, source, expected, start, end, coverage["gaps"])
                 if valid_source
