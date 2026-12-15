@@ -149,6 +149,19 @@ class DashboardReader(ReadSnapshot):
         )
         return [_attempt(row) for row in rows]
 
+    def trend_heart_points(self, start: date, end: date):
+        validate_dates(start, end, 131)
+        rows = self._query(
+            "SELECT timestamp,json_extract(data_json,'$.bpm') AS bpm FROM normalized_records "
+            "WHERE kind='heart_rate_sample' AND timestamp>=? AND timestamp<? ORDER BY timestamp",
+            ((start - timedelta(days=2)).isoformat(), (end + timedelta(days=2)).isoformat()),
+        )
+        return sorted(
+            (datetime.fromisoformat(row["timestamp"]).timestamp(), row["bpm"])
+            for row in rows
+            if row["bpm"] is not None
+        )
+
     def samples(self, start: datetime, end: datetime) -> list[dict]:
         validate_window(start, end)
         placeholders = ",".join("?" for _ in SAMPLE_KINDS)

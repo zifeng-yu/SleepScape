@@ -1,3 +1,4 @@
+import { quarterMap } from "./sleep-quarters.js";
 /* Pure daily multi-panel SVG trend chart; safe DOM, no fetch or application state. */
 import { el, add, svgEl } from "./dom.js";
 import { number as finite, numericText } from "./format.js";
@@ -307,13 +308,14 @@ function buildPanel(cfg, days, today, select, signal) {
     return { card, inspect };
 }
 
-export function trendPanels(days, today, signal) {
+export function trendPanels(days, today, signal, baseline) {
     const shell = el("div", "trend-panels");
     if (!days.length) return shell;
     const picker = el("select");
     days.forEach((day) => picker.add(new Option(day.date, day.date)));
     shell.append(add(el("label", "trend-picker", "联动查看日期"), picker));
     const panels = PANELS.map((cfg) => buildPanel(cfg, days, today, select, signal));
+    panels.unshift(quarterMap(days, baseline, select));
     shell.append(...panels.map((p) => p.card));
     function select(index) {
         picker.selectedIndex = index;

@@ -167,3 +167,27 @@ test("trend view is read-only and readable on narrow screens", async ({ page }) 
     expect(methods.length).toBeGreaterThan(0);
     expect(methods.every((method) => method === "GET")).toBe(true);
 });
+
+test("within-night comparison links dates, marks gaps and fits a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 780 });
+    await page.route("**/api/v1/trend*", async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.quarter_baseline = {start:"2024-01-01",end:"2024-01-04",nights:4,medians:[75,73,71,69]};
+        data.days.at(-1).sleep_quarters = [84,73,null,65];
+        data.days.at(-2).sleep_quarters = [77,77,77,77];
+        await route.fulfill({response,json:data});
+    });
+    await openTrend(page);
+    const map = page.locator(".quarter-map");
+    const current = map.locator("[aria-current]");
+    await expect(current.locator("span")).toHaveText([/\d\d-\d\d/,"+9","0","—","-4"]);
+    await expect(current.locator(".above.strong")).toHaveCount(1);
+    await map.locator("button").nth(1).click();
+    await expect(map.locator(".quarter-detail")).toContainText("77");
+    const picker = page.getByLabel("联动查看日期");
+    await expect(map.locator(".quarter-detail")).toContainText(await picker.inputValue());
+    await picker.selectOption({index:0});
+    await expect(current).toBeInViewport({ratio:0.5});
+    expect(await map.evaluate(n => n.scrollWidth <= n.clientWidth)).toBeTruthy();
+});

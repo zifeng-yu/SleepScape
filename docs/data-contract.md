@@ -314,6 +314,10 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 
 ## 生理趋势视图合同
 
+夜间心率热力图使用同一快照的主睡眠起止时间和心率点。按醒来日，将实际经过时间等分四个左闭右开区间，含窗口内短醒。主睡眠须在 4 至 24 小时之间。自起点每 120 秒一格，取首个有效心率（大于零且小于 255 次/分），不插值。有效格数乘 120 不足全夜秒数的 80% 时 days[].sleep_quarters 为 null；各段按同一覆盖门槛单独置空，其余返回四段中位数。
+
+可选 quarter_baseline 仅含 start、end、nights 和 medians（四段历史点合并后的中位数）。私有文件缺失或无效返回 null，展示实际值。历史 FIT 先按 UTC 双分钟对有效分钟值求均值并四舍五入，空格保留缺失，按相同全夜门槛筛选；与在线点的聚合方式可有差异。热力图差值为当晚减对应段基准，绝对差达到 4、8 时依次加深颜色，仅作视觉区分。
+
 第四看板通过受保护的 `GET /api/v1/trend` 查询 `days=1…131`（默认 131）及可选截止日 `end`。默认截止日取最新睡眠归属日，无睡眠时取配置时区的今天。响应含 `contract_version="1"`、`timezone`、本地自然日 `today`、`generated_at/data_as_of/quality/demo`、`window.start/end/days`、`segments_state`、`disclaimer` 与逐日 `days[]`。看板起点裁剪后，`window.days` 为实际天数。四面板共用等宽日期轴、首尾及按宽度抽取的中间日期刻度，选日同步各图的日值、均值和背景读数。常驻观察性说明，不含病名、诊断或事件标注。
 
 | 面板 | 每日字段与来源 |

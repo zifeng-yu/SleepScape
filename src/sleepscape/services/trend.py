@@ -7,6 +7,7 @@ migrates, collects or calls the network.
 
 import hashlib
 import json
+from bisect import bisect_left
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -14,9 +15,11 @@ from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import visible_start
 from sleepscape.domain.hr_segments import daily_segments
 from sleepscape.domain.personal_exercise import RUN_TYPES
+from sleepscape.domain.sleep_quarters import night_quarters
 from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.reader import DashboardReader, StorageReadError
+from sleepscape.storage.sleep_quarters import read_baseline
 
 RESTING_HR_SOURCES = (
     ("daily", "daily_summary_legacy", "resting_heart_rate"),
@@ -162,7 +165,12 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
             if exc.code != "trend_not_initialized":
                 raise
             segments, segments_state = {}, "not_initialized"
+        samples = reader.trend_heart_points(start, end) if start <= end else []
         data_as_of = reader.data_as_of()
+
+    def points(a, b):
+        return samples[bisect_left(samples, (a,)) : bisect_left(samples, (b,))]
+
     latest = _latest(rows)
     loads: dict[str, float] = {}
     runs: dict[str, float] = {}
@@ -222,6 +230,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
             {
                 "date": iso,
                 "resting_hr": resting,
+                "sleep_quarters": night_quarters(sleep, points),
                 "sleep_hr": _number(sleep.get("average_heart_rate")),
                 "nonexercise_hr": _number(segment.get("nonexercise_avg")),
                 "nonexercise_n": segment.get("nonexercise_n"),
@@ -243,6 +252,7 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
             }
         )
     return {
+        "quarter_baseline": read_baseline(settings.data_dir),
         "contract_version": "1",
         "timezone": settings.timezone,
         "today": today.isoformat(),
