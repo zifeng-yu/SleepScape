@@ -183,8 +183,12 @@ test("within-night comparison links dates, marks gaps and fits a phone", async (
     const current = map.locator("[aria-current]");
     await expect(current.locator("span")).toHaveText([/\d\d-\d\d/,"+9","0","—","-4"]);
     await expect(current.locator(".above.strong")).toHaveCount(1);
+    const graph = map.locator(".quarter-detail svg");
+    await expect(graph).toHaveAccessibleName(/第三段 缺测/);
+    await expect(graph.locator("circle")).toHaveCount(7);
+    await expect(graph.locator('line[stroke-dasharray="none"]')).toHaveCount(1);
     await map.locator("button").nth(1).click();
-    await expect(map.locator(".quarter-detail")).toContainText("77");
+    await expect(map.locator(".quarter-detail svg")).toContainText("77");
     const picker = page.getByLabel("联动查看日期");
     await expect(map.locator(".quarter-detail")).toContainText(await picker.inputValue());
     await picker.selectOption({index:0});
