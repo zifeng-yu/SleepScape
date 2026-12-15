@@ -56,7 +56,7 @@ Garmin 09:00 → 采集、事实及请求审计 → 释放采集锁
 | 运行账本与备份 | `storage/daily_runtime.py`、`model_runtime.py`、`backup_manifest.py` 分别管理采集、模型与维护状态和锁，共用 `ledger.py` 的私有文件操作。`storage/reports.py` 保存私有 JSON 报告。`backup_bundle.py` 在临时目录恢复，`maintenance.py` 编排导出与保留。 |
 | 容量与导出 | `domain/maintenance.py`、`retention.py` 制定纯规则，`storage/usage.py` 检查已知文件及分区余量。`adapters/backup_export.py` 和工作进程验证路径或 SSH 目标上的受控副本。 |
 | 页面 | `app.js` 协调页面、URL 与请求，`api.js` 处理同源访问，`format.js` 负责格式，`dom.js` 创建安全节点。`timeline.js` 绘图，`events.js` 分类、计数及定位，`metrics.js` 和 `environment.js` 展示注册指标和分钟详情。`daily.js` 和 `maintenance.js` 各自降级。两类报告共用 `interpretation.js`，保留历史报告的证据展示。 |
-| 生理趋势 | `domain/hr_segments.py` 负责心率分段，`storage/trend.py` 管理可选派生表，`services/trend.py` 提供只读投影与显式维护。日任务在采集锁外更新派生值。`trend.js` 与 `trend-chart.js` 共用服务端提供的日历边界，绘制四个面板的日值、移动均值、有效天数与方向，联动选日。[数据契约](data-contract.md#生理趋势视图合同) · [维护步骤](operations.md#生理趋势派生表) |
+| 生理趋势 | `domain/sleep_quarters.py` 划分夜间心率，`storage/sleep_quarters.py` 只读校验私有基准，`sleep-quarters.js` 绘制选中日曲线和每日热力图。`domain/hr_segments.py` 计算全天、睡眠、清醒及清醒期间运动与非运动的心率均值，`storage/trend.py` 管理可选派生表，`services/trend.py` 提供只读投影与显式维护。日任务在采集锁外更新派生值。`trend.js` 与 `trend-chart.js` 共用服务端提供的日历边界，绘制四个面板的日值、移动均值、有效天数与方向，联动选日。[数据契约](data-contract.md#生理趋势视图合同) · [维护步骤](operations.md#生理趋势派生表) |
 | 个人趋势对照 | 本机通过受控 Garmin 适配器整理逐日资料并生成历史统计包。`storage/personal_trend.py` 管理聚合包与当前指针，`services/personal_trend.py` 在同一只读快照中读取基准和可见观测。`domain/personal_trend.py` 计算日窗、运动背景、两组样本及覆盖原因。`personal-trend.js` 协调共用日期与详情，`trend-overview.js` 在已返回的比较结果间切换。[数据契约](data-contract.md#个人趋势对照合同) · [运行手册](operations.md#个人趋势对照管理) |
 | 甲功与同期观测 | 个人趋势服务通过 `storage/ledger.py` 有界读取独立的可选私有文件。`domain/thyroid.py` 校验检验记录，按所选窗口与标记窗口的可见日期匹配同期观测。`thyroid-panel.js` 在第五页按同一时间轴显示检验点和可穿戴设备趋势，复用个人趋势的选日交互。检验资料缺失或无效仅影响该面板。 |
 
