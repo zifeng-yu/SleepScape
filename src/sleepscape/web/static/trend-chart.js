@@ -309,15 +309,33 @@ function buildPanel(cfg, days, today, select, signal) {
     return { card, inspect };
 }
 
-export function trendPanels(days, today, signal, baseline) {
+export function trendPanels(days, today, signal, baseline, guide) {
     const shell = el("div", "trend-panels");
     if (!days.length) return shell;
     const picker = el("select");
     days.forEach((day) => picker.add(new Option(day.date, day.date)));
-    shell.append(add(el("label", "trend-picker", "联动查看日期"), picker));
+    const toolbar = el("div", "trend-toolbar");
+    const nav = el("nav", "trend-jump");
+    nav.setAttribute("aria-label", "趋势图导航");
+    add(toolbar, nav, add(el("label", "trend-picker", "联动查看日期"), picker));
+    shell.append(toolbar);
     const panels = PANELS.map((cfg) => buildPanel(cfg, days, today, select, signal));
     panels.unshift(quarterMap(days, baseline, select), sleepBands(days, baseline, select));
-    shell.append(...panels.map((p) => p.card));
+    const grid = el("div", "trend-daily");
+    const heading = add(el("div", "trend-heading"), el("h2", "", "每日趋势"),
+        el("span", "trend-lines", "细线为每日值 · 粗线为 7 日均值"), guide);
+    shell.append(panels[0].card, panels[1].card, heading, grid);
+    grid.append(...panels.slice(2).map((panel) => panel.card));
+    for (const [name, target] of [["夜间心率", panels[0].card], ["心率分布", panels[1].card], ["每日趋势", heading]]) {
+        const button = el("button", "", name);
+        button.type = "button";
+        target.tabIndex = -1;
+        button.addEventListener("click", () => {
+            target.focus({ preventScroll: true });
+            target.scrollIntoView({ block: "start" });
+        });
+        nav.append(button);
+    }
     function select(index) {
         picker.selectedIndex = index;
         for (const panel of panels) panel.inspect(index);

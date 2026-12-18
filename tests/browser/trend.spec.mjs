@@ -224,3 +224,29 @@ test("sleep bands compare pooled shares, switch threshold and link dates", async
     await expect(card).toContainText("200 个有效点");
     await expect(card.locator(".band-detail")).toContainText(await page.getByLabel("联动查看日期").inputValue());
 });
+
+test("trend navigation preserves selection and aligns paired charts on wide screens", async ({ page }) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await openTrend(page);
+    const plots = page.locator(".trend-plot-area");
+    await expect(plots).toHaveCount(4);
+    const positions = () => plots.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+    const [a,b,c,d] = await positions();
+    expect(a).toBe(b);
+    expect(c).toBe(d);
+    expect(c).toBeGreaterThan(a);
+    const picker = page.getByLabel("联动查看日期");
+    await picker.selectOption({index: 1});
+    const date = await picker.inputValue();
+    for (const width of [390, 320]) {
+        await page.setViewportSize({width, height: 800});
+        await page.getByRole("button", {name:"每日趋势", exact:true}).click();
+        await expect(page.locator(".trend-heading")).toBeInViewport();
+        await expect(picker).toBeInViewport();
+        expect((await positions())[1]).toBeGreaterThan((await positions())[0]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await expect(picker).toHaveValue(date);
+        await page.getByRole("button", {name:"心率分布", exact:true}).click();
+        await expect(page.locator(".sleep-bands h2")).toBeInViewport();
+    }
+});

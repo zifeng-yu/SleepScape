@@ -2093,41 +2093,84 @@ main {
 }
 
 /* Physiological trend view */
-.trend-view { display: flex; flex-direction: column; gap: 14px; }
-.trend-window, .trend-disclaimer { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.6; }
-.trend-panels { display: flex; flex-direction: column; gap: 20px; }
-.trend-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.trend-picker select { min-height: 40px; max-width: 100%; padding: 4px 8px; }
-.trend-card { position: relative; padding: clamp(12px, 2vw, 24px); margin-bottom: 0; }
+.trend-view { container-type: inline-size; }
+.trend-meta, .trend-toolbar, .trend-heading, .trend-jump, .trend-picker {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+}
+.trend-meta, .trend-toolbar { justify-content: space-between; }
+.trend-meta { margin-bottom: 12px; }
+.trend-window, .trend-disclaimer, .trend-lines, .trend-picker, .trend-guide {
+    margin: 0; font-size: 13px; color: #506579; line-height: 1.6;
+}
+.trend-window { font-weight: 600; font-variant-numeric: tabular-nums; }
+.trend-panels { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.trend-toolbar {
+    position: sticky; top: 6px; z-index: 4; padding: 9px 14px;
+    border: 1px solid #cee4e4; border-radius: 14px; background: #edf8f7;
+    box-shadow: 0 3px 12px #153b4910;
+}
+.trend-jump { gap: 4px; }
+.trend-jump button {
+    width: auto; background: transparent; color: #116662; border: 0;
+    font-size: 14px; font-weight: 600; padding: 8px 12px; border-radius: 8px;
+}
+.trend-jump button:hover, .trend-jump button:focus-visible { background: white; color: #074946; }
+.trend-picker select { min-height: 38px; padding: 4px 10px; border: 1px solid #c0dad9;
+    color: #144949; background: white; border-radius: 9px; font-size: 15px; font-weight: 600; }
+.trend-panels > .card, .trend-heading { scroll-margin-top: 82px; }
+.trend-heading { margin: 10px 2px 0; }
+.trend-heading h2 { margin: 0; font-size: 20px; }
+.trend-guide { margin-left: auto; }
+.trend-guide[open] { flex-basis: 100%; }
+.trend-guide summary { cursor: pointer; color: #116662; }
+.trend-daily { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
+.trend-panels .card { padding: clamp(14px, 2cqw, 24px); margin: 0; border-radius: 18px; }
+.trend-card { position: relative; display: flex; flex-direction: column; }
+
+@container (min-width: 980px) {
+    .trend-daily { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .trend-card { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; }
+    .trend-tooltip { align-content: start; }
+}
+@container (max-width: 580px) {
+    .trend-toolbar { padding: 6px 10px; gap: 2px; }
+    .trend-jump, .trend-picker { width: 100%; justify-content: space-between; }
+    .trend-jump button { padding: 8px 5px; }
+    .trend-panels > .card, .trend-heading { scroll-margin-top: 110px; }
+    .trend-lines { order: 3; width: 100%; }
+    .trend-panels, .trend-daily { gap: 12px; }
+}
 .trend-card svg { display: block; width: 100%; stroke: none; }
 .trend-plot-area { cursor: crosshair; touch-action: pan-y; }
-.trend-title { margin: 0 0 6px; font-size: 20px; line-height: 1.4; }
-.trend-note { margin: 0; font-size: 15px; line-height: 1.6; color: var(--muted); }
-.trend-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 4px; font-size: 16px; }
+.trend-title { margin: 0 0 3px; font-size: 20px; line-height: 1.4; }
+.trend-note { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; }
 .trend-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .trend-legend span::before { content: ""; width: 18px; height: 3px; background: var(--series-color); }
 .trend-key { display: grid; gap: 3px; }
-.trend-key small { font-size: 13px; color: var(--muted); }
+.trend-key small { font-size: 12px; font-weight: 400; color: var(--muted); }
 .trend-end-arrow { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .trend-axis { font-size: 14px; font-weight: 400; fill: #475569; }
 .trend-grid { stroke: #edf0f2; stroke-width: 1; }
 .trend-axis-line { stroke: #d7dce3; stroke-width: 1; }
 .trend-cross { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 .trend-tooltip {
-    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 18px;
-    padding: 10px 12px; background: #f2f7f6; border-radius: 6px;
-    font-size: 15px; line-height: 1.55; font-variant-numeric: tabular-nums;
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 16px;
+    padding: 12px 14px; background: #f3f8fa; border-radius: 12px;
+    font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums;
 }
+.trend-tooltip b { grid-column: 1/-1; color: #116662; }
+.trend-tooltip-row span + span { font-weight: 600; }
 .trend-tooltip-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
 .trend-tooltip-context { color: var(--muted); }
 .trend-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-@media (max-width: 720px) {
-    .trend-tooltip { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 14px; }
+@container (max-width: 580px) or (980px <= width <= 1160px) {
+    .trend-tooltip { grid-template-columns: minmax(0, 1fr); }
     .trend-key { display: flex; flex: 1 0 100%; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 }
 
 /* Within-night comparison */
-.quarter-map { container-type: inline-size; padding: clamp(14px, 2vw, 26px); font-variant-numeric: tabular-nums; }
+.quarter-map { container-type: inline-size; font-variant-numeric: tabular-nums; }
 .quarter-heading, .quarter-key, .quarter-scale { display: flex; align-items: center; gap: 8px; }
 .quarter-heading { justify-content: space-between; flex-wrap: wrap; }
 .quarter-map h2 { font-size: 21px; margin: 0; }
@@ -2167,7 +2210,7 @@ main {
     .quarter-line { font-size: 13px; }
 }
 
-.sleep-bands { container-type:inline-size; padding:clamp(14px,2vw,26px); font-variant-numeric:tabular-nums; }
+.sleep-bands { container-type:inline-size; font-variant-numeric:tabular-nums; }
 .sleep-bands h2 { margin:0; font-size:21px; }
 .band-body { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:26px; margin-top:18px; }
 .band-chart { background:linear-gradient(145deg,#f0f8f7,#f5f8fc); border-radius:16px; padding:16px; min-width:0; }
