@@ -25,7 +25,7 @@ export function trendView(data, signal) {
         return shell;
     }
     shell.append(
-        el("p", "trend-note", "折线图中，细线为每日值，粗线为 7 日均值。箭头比较近 7 日与前 7 日的均值，两周各需至少 4 天且截止日有值。个人趋势对照使用中位数。"),
+        el("p", "trend-note", "折线图中，细线为每日值，粗线为 7 日均值。箭头比较近 7 日与前 7 日的均值，两周各需至少 4 天且截止日有值。"),
         el("p", "trend-note", "非运动清醒、压力、电量充电和运动负荷只用已结束日计算均值。点选图表或用左右键可联动查看六张图。"),
         trendPanels(data.days, data.today, signal, data.quarter_baseline),
     );

@@ -14,13 +14,13 @@ from zoneinfo import ZoneInfo
 from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import visible_start
 from sleepscape.domain.hr_segments import daily_segments
-from sleepscape.domain.personal_exercise import RUN_TYPES
 from sleepscape.domain.sleep_quarters import night_profile
 from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.reader import DashboardReader, StorageReadError
 from sleepscape.storage.sleep_quarters import read_baseline
 
+RUN_TYPES = {"running", "track_running", "treadmill_running", "trail_running", "indoor_running"}
 RESTING_HR_SOURCES = (
     ("daily", "daily_summary_legacy", "resting_heart_rate"),
     ("heart_rate", "heart_rate_daily", "resting_bpm"),

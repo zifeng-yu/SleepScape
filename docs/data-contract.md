@@ -4,7 +4,7 @@
 
 ## 当前数据范围
 
-13 类资源与窗口见 [Garmin 方案](plans/garmin.md)。个人趋势使用的可选[甲功检验记录](#甲功与同期观测)为独立私有来源。
+13 类资源与窗口见 [Garmin 方案](plans/garmin.md)。
 
 | 数据 | 当前来源与含义 | 边界 |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ SpO2的 `native` 与 `hourly_average` 使用不同序列类型和记录键，不
 - 睡眠日2026-11-18仍按实际起止关联11月17日晚的环境和身体读数，不按18日零点裁断跨夜窗口；昨日负荷、30日基线、Garmin N日回查及全部原始历史均不改变。
 - 独立`/api/v1/environment/timeline`的自定义UTC查询保留原合同，用于调试和查看实际采集窗口；展示下界不构成原始数据删除或更强的访问隔离。
 
-两个趋势视图也按该日期裁剪可见窗口，分别见[生理趋势](#生理趋势视图合同)和[个人趋势对照](#个人趋势对照合同)。部署值与修改操作见[运行手册](operations.md#看板睡眠日期展示范围)。
+[生理趋势](#生理趋势视图合同)也按该日期裁剪可见窗口。部署值与修改操作见[运行手册](operations.md#看板睡眠日期展示范围)。
 
 ## 历史复盘
 
@@ -211,7 +211,7 @@ Garmin分期属于设备估算；当前缺少区间时展示阶段总量和明�
 
 ## 只读API与显示降采样
 
-常规看板 API 共同字段为 `contract_version="1"`、`timezone`、`generated_at`、`data_as_of`、`quality`。[个人趋势对照](#个人趋势对照合同)使用独立响应结构，两个趋势接口的日值均按各自合同返回。
+常规看板 API 共同字段为 `contract_version="1"`、`timezone`、`generated_at`、`data_as_of`、`quality`。
 `generated_at`是视图生成时刻，`data_as_of`是本地最近成功数据时刻，不等于手表测量时间或手机最后同步时刻。
 数值带`value/unit/state/source_resource/source_field/source_date/fetched_at/reason/quality`；来源日、抓取时刻和实际测量时刻不可混用。
 state按观测区分`available/missing/invalid/stale/unavailable`；具体字段缺失和整次请求失败分别说明。看板不再按当前日期产生`pending`或`current_day_provisional`；前端可兼容既有`pending`响应，但不能将它解释成人工确认流程。
@@ -224,7 +224,6 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 | `/api/v1/nights/{D}/timeline` | `window/series/events/stages`；from/to成对、带时区，最多48小时，每序列2—2000点上限 |
 | `/api/v1/status` | 资源尝试/成功、脱敏错误、暂停时间、能力、存储计数及本地备份状态 |
 | `/api/v1/trend` | [生理趋势](#生理趋势视图合同)的每日核心指标、非运动清醒派生值和观察性说明 |
-| `/api/v1/personal-trend` | [个人趋势对照](#个人趋势对照合同)的历史参照、相邻两周、标记前后统计和可选[甲功与同期观测](#甲功与同期观测) |
 
 睡眠摘要优先`sleep`再`sleep_summaries`；昨夜HRV优先`hrv`再`hrv_summaries`。回退保留来源标记，不把多来源重复求和。
 时间轴优先睡眠窗口前后各1小时；窗口不可用时回退前日18:00至当日12:00并标原因，不把回退窗口当真实睡眠。
@@ -240,77 +239,6 @@ state按观测区分`available/missing/invalid/stale/unavailable`；具体字段
 
 页面查询只读，浏览器同源写入仅限晨起睡感，响应不缓存；应用HTTP Basic校验私有PBKDF2哈希，Caddy保留Authorization。HTTPS认证后可签发`__Host-sleepscape_session`：固定30天（2592000秒）、Secure、HttpOnly、SameSite=Lax、Path=/、无Domain；使用到期时间、随机nonce和HMAC签名，不含密码或健康数据。签名绑定当前私有密码记录，重启不失效，改密码记录立即失效；到期或篡改拒绝认证，访问不滑动续期。显式Authorization优先校验，设备POST不接受浏览器Cookie授权。
 未设密码仅允许本机直接访问，远程健康数据请求需要HTTPS；`/health`不含健康数据。`/docs`始终关闭，debug仅可开放受保护的`/openapi.json`，默认关闭，不加载CDN；云端TLS与代理验收单独记录。
-
-## 个人趋势对照合同
-
-第五看板通过受保护的 `GET /api/v1/personal-trend` 读取，综合趋势、甲功与同期观测、各项详情共用一次响应。这个视图以**中位数**比较时段，[生理趋势](#生理趋势视图合同)以**均值**展示变化。两者只描述时间关联，不据此判定病因、诊断或疗效。
-
-### 日期与逐日观测
-
-- `days` 只接受 30（默认）或 90，`end` 默认上海今天。未来截止日返回 422，早于看板起点的截止日返回 404。窗口含首尾，`window.start/end/days` 为按 `display_start` 裁剪后的实际范围，`window.requested_days` 保留请求天数。另有 `timezone/today/generated_at/data_as_of/demo`，其中 `data_as_of` 反映库中数据时间，不代表检验日期。
-- `days[]` 按日返回 `date/exercise/metrics`，无观测的自然日也保留。`metrics` 的四项为睡眠平均心率 `sleep_avg_hr`、静息心率 `resting_hr`（次/分）、夜间 `hrv_ms`（毫秒）和全天压力 `stress`（分）。前三项按上海醒来日或静息心率来源日归属，接受当天已有的正数。睡眠和 HRV 优先同日详情，再查同日摘要，静息心率取[真静息字段](#生理趋势视图合同)。压力只取已结束自然日，优先日摘要，再取压力摘要，接受 0 至 100（含两端）。主来源无有效值才回退。
-- 各日点含 `value/source/stale/position`。所用来源最近请求失败时标记保留的旧值。尾随 7 个自然日有效日数为 `rolling_n`，至少 4 日有效且当天有值时才提供 `rolling` 中位数。缺测日或当天未结束的压力留空断线。预热仅使用看板起点及以后的记录，预热日不自动进入可选日期。
-- 顶层 `metrics` 按指标给出详情窗口末次有效日 `latest_date`、历史 `reference`、各比较窗口与周变化。综合趋势将四项按同一天纵向对齐，日点、个人参考带和各段中位线分开绘制。选择日期联动读数，超出对应图窗时标明图外日期。
-
-### 参照范围与比较窗口
-
-个人参照取截至 2026-09-30（含）的全部可用历史，各指标单独筛选运动记录完整、确认未跑步且该项有效的日子。其他运动日可纳入。`reference.start/end` 为参照期，`first_valid/last_valid/n` 为该项首末合格日及数量。达到 30 个合格日才给出 `p10/median/p90`，按升序日值从零起的下标 `(n−1)p` 线性插值。仅在参照期之后的日点判定 `position`，严格低于 P10 为 `low`，严格高于 P90 为 `high`，含边界的区间为 `within`，无观测或无可用参照为 `null`。先判定后舍入。中间约八成是个人历史分布，不构成医学阈值。
-
-| 比较方式 | 窗口和日期（含首尾） | 各段中位数门槛 |
-| --- | --- | --- |
-| 相邻两周 | 该项截止日 D 向前，`previous` 为 D−13 至 D−7，`recent` 为 D−6 至 D。D 取请求截止日，全天压力至多到昨日。缺测不向前挪窗 | 每段至少 4 个有效日 |
-| 标记前后 | 私有时间标记 E，`event_before` 为 E−7 至 E−1，`event_after` 为 E+1 至 E+4，均截到该项 D。E 当日保留日点，排除在两段之外。早餐后首次服用时，E 当晨的睡眠发生在首剂之前 | 每段至少 3 个有效日，后段尚未开始时 `end=null, expected=0` |
-
-`event` 为 `{date,label}`。标记早于看板下界、晚于所选截止日或未配置时，`event` 和两段标记统计为 `null`，`event_days=[]`。否则 `event_days[]` 与 `days[]` 同结构，单独覆盖 E−7 至 E+4，裁到看板起点和所选截止日。即使标记已在 30/90 日窗口之前，仍可查看固定短窗。两组日期去重后供选日与检验对照使用。
-
-每个比较窗口均返回以下统计。
-
-- `start/end/expected` 标明时段和应有自然日数，`outside_display` 为其中早于看板起点的日数。`n` 为有值日数，实际缺测数为 `expected − outside_display − n`。`median` 在样本不足时为空。`high/low` 为严格高于或低于参照的日数。无参照时不能将零次越界解释为落在范围内。
-- `non_running` 仅对上述有效观测按运动背景再筛选，返回子集的 `n/median/high/low`，中位数门槛与原窗口相同。子集 `n` 加已跑步的 `excluded_running`、背景未知的 `unknown_background` 等于外层的 `n`。未跑步筛选只作用于综合趋势的两段统计，排除的点淡显，详情、周变化、滚动中位数和检验日背景仍使用全部有效日。
-- `summary` 对比静息和睡眠心率的近周同侧越界日数。单项同侧至少 5 日才写多日偏高或偏低，报告越界日数、有效分母和缺测数。“连续”要求相邻自然日都有值且同向越界。
-
-两周中位数均可用时，`week_delta` 为近周减前周。历史未跑步日中连续 14 日均合格的每个窗口各算一次前后周中位数差的绝对值，`week_windows` 至少 28 个才取其 P90 作为 `week_noise`。窗口可重叠，只描述历史周波动幅度，不用于标记短窗。
-
-| 周比较条件 | `week_state` | `week_reason` |
-| --- | --- | --- |
-| 前周或近周不足 7 个有效日 | `insufficient` | `recent_coverage` |
-| 两周均完整，历史中位数或周波动参照不足 | `insufficient` | `history_coverage` |
-| 两周均完整，绝对差不超过历史周波动 | `within` | `null` |
-| 两周均完整，绝对差严格超过历史周波动 | `toward/away/crossed`（靠近、远离或跨过历史中位数） | `null` |
-
-### 运动背景与历史统计包
-
-睡眠心率、静息心率和 HRV 的 `background_date` 为前一自然日，压力为同一已结束日。运动按本地开始日和唯一活动 ID 去重，跨午夜按开始日归属。跑种含跑步机、田径场、越野、室内跑。`exercise` 提供 `complete/run_km/other_minutes/steps` 等背景。日末后抓取的分页完整且有有效全天汇总，活动类型齐全，才能确认背景完整。只有 `background_complete=true` 且 `background_run_km=0` 才认定未跑步。有跑步但距离无效或为零时，跑量为未知。其他锻炼时长缺失时对应分钟数未知。步数取非负整数，优先日摘要，再取逐日详情，可能包含跑步。
-
-以下历史分组保留在统计包及 API 中。综合趋势筛选只要求对应背景日明确是否跑步，不要求有完整的 28 天训练分组。
-
-| 匹配维度 | 固定分组 |
-| --- | --- |
-| 近期一次锻炼 | `background_run_km` 按未跑步、大于 0 至不足 5、5 至不足 10、10 公里及以上分组 |
-| 平时跑量 | `background_weekly_km` 为截至背景日的 28 个完整自然日总公里数除以 4，按小于 5、5 至不足 15、15 至不足 30、30 至不足 50、50 及以上分组。`background_week_km` 为近 7 日跑量，`background_missing_dates` 列出 28 天跑量缺口 |
-| 其他锻炼 | `background_other_minutes` 按不足 30 分钟、至少 30 分钟分组，未知不归组 |
-
-日点 `group/match_state/matches` 保留历史运动匹配情况，窗口 `exercise_covered_n` 仅统计可完整归组的有效日，`matches` 记录历史分组可比日数及中位偏差。`reference_periods/prior_year` 保留兼容。统计包白名单限于算法与来源版本、生成时点、时区、窗口、组别、覆盖、分位数、周波动、背景日里程中位数、月度统计及完整性摘要。逐日生理值、训练记录、活动 ID、轨迹和医疗记录均不随包上传。统计包存于模块可选表，拒绝未知字段、时区或版本不符、计数越界、非有限数和分位次序错误。发布、读取和回退均不写公共采集及报告表。
-
-`baseline_version` 指示当前包版本。`baseline_state` 区分 `available`、`not_initialized`、`not_imported`、`missing_non_running` 和 `incompatible`。历史包缺少未跑步日分布时仍可读取和恢复，页面提示参照不可用，保留已有日值。
-
-### 甲功与同期观测
-
-私有数据目录下的 `medical/thyroid.json` 是独立可选输入，仅供受保护的个人趋势查询。文件上限 128 KiB，目录和普通文件仅限属主访问，拒绝符号链接、重复 JSON 键与未知字段。顶层仅含 `samples` 数组，最多 512 条。整份文件按[甲功记录模型](../src/sleepscape/domain/thyroid.py)验证，逐项字段如下。
-
-| 字段 | 合同 |
-| --- | --- |
-| `date` | 必填，检验日期为有效的 `YYYY-MM-DD` 字符串。同日仅一条，结果按日期升序排列 |
-| `ft3`、`ft4` | 至少提供一项。均为有限正数，拒绝布尔值和数字字符串 |
-| `ft3_range`、`ft4_range` | 各自报告的可选参考范围，按下限、上限组成两元素数组，均为有限正数且下限严格小于上限。测量值除以对应上限必须有限 |
-| `ft3_unit`、`ft4_unit` | 可选，限 `pmol/L`、`pg/mL`、`ng/dL`、`ng/L`、`pg/dL`、`nmol/L`。缺失时保留未知，不推定或换算单位 |
-
-某项测量缺失时，该项范围和单位也须省略或为空。原始报告、身份信息、病名、用药剂量及自由文本不属于输入合同。此文件不进入公开静态资源、个人历史统计包、SQLite 或模型输入。
-
-响应 `thyroid.state` 为 `not_configured`（目录或文件不存在）、`invalid`（读取、权限或整份校验失败）或 `available`。前两种均返回空 `samples`，不回显文件路径、异常详情或原文，其他趋势照常可用。有效文件仅返回日期命中 `days[]` 与 `event_days[]` 并集的记录，范围内无检验时仍为 `available` 且列表为空。两窗之间的空档不补点、不连线。
-
-- 每条记录保留原值、范围和单位，附加 `context`。其中 `sleep_avg_hr/resting_hr/hrv_ms` 分别给出同日 `median`（复用 `rolling`）、`n`（复用 `rolling_n`）与 `observed`（检验日该项有值）。当日缺测或滚动窗口样本不足时保留有效日数，中位数为空。
-- FT3 和 FT4 共用参考上限倍数刻度，纵值为原值除以该次对应项目的参考上限，虚线表示 1 倍上限。未提供范围时仅列原值。检验点不连线、不插值，可穿戴设备的 7 日中位数在缺测处断线。只有一次检验时暂不能比较甲功变化。
 
 ## 生理趋势视图合同
 

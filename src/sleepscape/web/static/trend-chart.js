@@ -75,7 +75,7 @@ function seriesStats(series, days, today) {
     return { ...series, values, averages, end, previous, recent, direction };
 }
 
-export function range(values) {
+function range(values) {
     const present = values.filter(finite);
     if (!present.length) return { min: 0, max: 1, ticks: [0, 1] };
     const low0 = Math.min(...present);
@@ -95,19 +95,19 @@ export function range(values) {
     return { min: low, max: high > low ? high : low + step, ticks };
 }
 
-export function axisLabel(text, x, y, anchor = "start") {
+function axisLabel(text, x, y, anchor = "start") {
     const label = svgEl("text", { x, y, "text-anchor": anchor, class: "trend-axis" });
     label.textContent = text;
     return label;
 }
 
-export function observeChart(host, signal, draw) {
+function observeChart(host, signal, draw) {
     const observer = new ResizeObserver(draw);
     observer.observe(host);
     signal?.addEventListener("abort", () => observer.disconnect(), { once: true });
 }
 
-export function selectDayByKey(event, current, count, select) {
+function selectDayByKey(event, current, count, select) {
     const last = count - 1;
     const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: last }[event.key];
     if (!Number.isInteger(next) || last < 0) return;
@@ -115,7 +115,7 @@ export function selectDayByKey(event, current, count, select) {
     select(Math.max(0, Math.min(last, next)));
 }
 
-export function drawValueGrid(svg, ticks, yOf, left, right, labelX, format = String) {
+function drawValueGrid(svg, ticks, yOf, left, right, labelX, format = String) {
     for (const value of ticks) {
         const y = yOf(value);
         svg.append(
@@ -125,7 +125,7 @@ export function drawValueGrid(svg, ticks, yOf, left, right, labelX, format = Str
     }
 }
 
-export function pathFor(values, xOf, yOf, color, width, opacity) {
+function pathFor(values, xOf, yOf, color, width, opacity) {
     const fragments = [];
     let current = [];
     values.forEach((value, index) => {
