@@ -234,7 +234,7 @@ def test_partial_build_recovery_preserves_active_environment(tmp_path, monkeypat
     assert not unused.exists() and active.exists()
 
 
-def test_cleanup_preserves_live_previous_and_unknown(installation):
+def test_cleanup_preserves_live_previous_and_unknown(installation, tmp_path, monkeypatch):
     old, target, _ = installation
     root = release.ENVIRONMENTS
     previous = root / old
@@ -255,6 +255,17 @@ def test_cleanup_preserves_live_previous_and_unknown(installation):
     with pytest.raises(ValueError):
         release.prune_releases(previous, active)
     assert stale.exists()
+
+    # Never inspect the runner's processes. Model a job still using the old interpreter.
+    proc = tmp_path / "proc"
+    job = proc / "123"
+    (job / "fd").mkdir(parents=True)
+    (job / "maps").touch()
+    (job / "cmdline").write_bytes(bytes(stale / "bin/python"))
+    monkeypatch.setattr(release, "Path", lambda name: proc if name == "/proc" else Path(name))
+    release.prune_releases(active, previous)
+    assert stale.exists()
+    (job / "cmdline").write_bytes(b"")
     release.prune_releases(active, previous)
     assert not stale.exists()
     assert all(p.exists() for p in [active, previous, link, private, unknown])
