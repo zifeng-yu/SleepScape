@@ -246,3 +246,32 @@ def test_preexisting_partial_directory_is_not_assumed_owned(settings):
     with pytest.raises(MaintenanceError, match="maintenance_bundle_conflict"):
         create_bundle(settings, backup_id, NOW)
     assert evidence.read_text() == "preserve unknown existing evidence"
+
+
+def test_snapshot_recounts_retired_tables_without_changing_live_schema(settings):
+    backup_id = uuid4().hex
+    create_bundle(settings, backup_id, NOW)
+    folder = backup_bundle.bundle_directory(settings.data_dir, backup_id)
+    db = folder / backup_bundle.DATABASE
+    conn = sqlite3.connect(db)
+    try:
+        with conn:
+            conn.execute("CREATE TABLE retired_samples (id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO retired_samples VALUES (1)")
+    finally:
+        conn.close()
+    path = folder / backup_bundle.MANIFEST
+    manifest = json.loads(path.read_text())
+    manifest["files"][db.name] = backup_bundle.file_digest(db)
+    counts = manifest["counts"]
+    counts["retired_samples"] = 1
+    path.write_text(json.dumps(manifest))
+    assert validate_bundle(folder, restore=True) == manifest
+    for invalid in [
+        counts | {"retired_samples": 0},
+        counts | {"absent": 0},
+        {"retired_samples": 1},
+    ]:
+        path.write_text(json.dumps(manifest | {"counts": invalid}))
+        with pytest.raises(MaintenanceError):
+            validate_bundle(folder, restore=True)

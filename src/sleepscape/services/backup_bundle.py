@@ -106,6 +106,24 @@ def _runtime_valid(path, connection):
             raise MaintenanceError("maintenance_bundle_invalid")
 
 
+def _check_snapshot(connection, expected):
+    """Check current schemas and recount retired tables in the snapshot only."""
+    counts = _validate(connection)
+    extra = expected.keys() - counts.keys()
+    if extra:
+        tables = {
+            name
+            for schema, name, kind, *_ in connection.execute("PRAGMA table_list")
+            if schema == "main" and kind == "table" and not name.startswith("sqlite_")
+        }
+        for name in extra:
+            if name not in tables or not name.isascii() or not name.isidentifier():
+                raise ValueError
+            counts[name] = connection.execute(f'SELECT COUNT(*) FROM main."{name}"').fetchone()[0]
+    if counts != expected:
+        raise ValueError
+
+
 def validate_bundle(path, *, restore=False):
     """Explicit expensive check. Unknown files, altered hashes or inconsistent ledgers fail."""
     path = Path(path)
@@ -117,8 +135,7 @@ def validate_bundle(path, *, restore=False):
             if file_digest(path / name) != expected:
                 raise ValueError
         with closing(_readonly(path / DATABASE)) as connection:
-            if _validate(connection) != manifest["counts"]:
-                raise ValueError
+            _check_snapshot(connection, manifest["counts"])
             _runtime_valid(path, connection)
         if restore:
             with TemporaryDirectory(
@@ -133,8 +150,7 @@ def validate_bundle(path, *, restore=False):
                     if name in manifest["files"]:
                         _copy_runtime(path / name, target / name)
                 with closing(_readonly(target / DATABASE)) as restored:
-                    if _validate(restored) != manifest["counts"]:
-                        raise ValueError
+                    _check_snapshot(restored, manifest["counts"])
                     _runtime_valid(target, restored)
                 for name in RUNTIME_FILES:
                     if (
