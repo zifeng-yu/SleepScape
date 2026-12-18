@@ -195,3 +195,32 @@ test("within-night comparison links dates, marks gaps and fits a phone", async (
     await expect(current).toBeInViewport({ratio:0.5});
     expect(await map.evaluate(n => n.scrollWidth <= n.clientWidth)).toBeTruthy();
 });
+
+test("sleep bands compare pooled shares, switch threshold and link dates", async ({page})=>{
+    await page.route("**/api/v1/trend*",async route=>{
+        const response=await route.fetch();
+        const data=await response.json();
+        data.quarter_baseline={start:"2024-01-01",end:"2024-01-04",nights:4,medians:[75,73,71,69],counts:[100,200,100,100,100,100,50,50]};
+        data.days.forEach((day,i)=>day.sleep_band_counts=[10,20,20,40+i%10,20,15,10,5]);
+        data.days.at(-1).sleep_band_counts=[5,15,20,60,40,30,20,10];
+        data.days.at(-2).sleep_band_counts=null;
+        await route.fulfill({response,json:data});
+    });
+    await openTrend(page);
+    const card=page.locator(".sleep-bands");
+    await expect(card.locator(".band-summary")).toContainText("50.0%");
+    await expect(card.locator(".band-summary")).toContainText("37.5%");
+    for(const width of [1280,375]){
+        await page.setViewportSize({width,height:900});
+        await expect(card.locator(".band-bar").last().locator("i")).toHaveCount(8);
+        expect(await card.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBeTruthy();
+    }
+    await card.locator("select").selectOption({label:"≥80"});
+    await expect(card.locator(".band-summary")).toContainText("5.0%");
+    await expect(card.locator(".band-reference")).toBeVisible();
+    await card.locator(".missing").last().click();
+    await expect(card).toContainText("当晚数据不足");
+    await card.getByText("最新有效夜").click();
+    await expect(card).toContainText("200 个有效点");
+    await expect(card.locator(".band-detail")).toContainText(await page.getByLabel("联动查看日期").inputValue());
+});

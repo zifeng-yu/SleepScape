@@ -1,5 +1,6 @@
 """Within-night heart rate, independent of sleep stage estimates."""
 
+from bisect import bisect_right
 from datetime import datetime
 from math import isfinite
 from statistics import median
@@ -29,15 +30,27 @@ def partition(start, end, points):
     return groups
 
 
-def night_quarters(sleep, points):
+BAND_EDGES = (50, 56, 60, 65, 70, 75, 80)
+
+
+def band_counts(groups):
+    counts = [0] * (len(BAND_EDGES) + 1)
+    for group in groups:
+        for rate in group:
+            counts[bisect_right(BAND_EDGES, rate)] += 1
+    return counts
+
+
+def night_profile(sleep, points):
     try:
         begin, finish = (datetime.fromisoformat(sleep[k]) for k in ("start_at", "end_at"))
         if begin.tzinfo is None or finish.tzinfo is None:
-            return None
+            return None, None
     except (KeyError, TypeError, ValueError):
-        return None
+        return None, None
     a, b = begin.timestamp(), finish.timestamp()
     groups = partition(a, b, points(a, b))
     if groups is None:
-        return None
-    return [median(group) if len(group) * 120 >= (b - a) * 0.2 else None for group in groups]
+        return None, None
+    quarters = [median(group) if len(group) * 120 >= (b - a) * 0.2 else None for group in groups]
+    return quarters, band_counts(groups)

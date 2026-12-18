@@ -15,7 +15,7 @@ from sleepscape.domain.calendar import dates
 from sleepscape.domain.dashboard_dates import visible_start
 from sleepscape.domain.hr_segments import daily_segments
 from sleepscape.domain.personal_exercise import RUN_TYPES
-from sleepscape.domain.sleep_quarters import night_quarters
+from sleepscape.domain.sleep_quarters import night_profile
 from sleepscape.services.backup import prepare_optional_schema
 from sleepscape.storage import trend as trend_storage
 from sleepscape.storage.reader import DashboardReader, StorageReadError
@@ -225,12 +225,14 @@ def trend_view(settings, end: date | None = None, days: int = MAX_DAYS) -> dict:
                 segment = {}
         else:
             segment = {}
+        quarters, counts = night_profile(sleep, points)
         has_daily = (iso, "daily_summary") in latest or "steps" in legacy
         result.append(
             {
                 "date": iso,
                 "resting_hr": resting,
-                "sleep_quarters": night_quarters(sleep, points),
+                "sleep_quarters": quarters,
+                "sleep_band_counts": counts,
                 "sleep_hr": _number(sleep.get("average_heart_rate")),
                 "nonexercise_hr": _number(segment.get("nonexercise_avg")),
                 "nonexercise_n": segment.get("nonexercise_n"),
