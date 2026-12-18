@@ -48,14 +48,14 @@ def test_daily_backup_and_restore_are_complete_and_repeat_is_idempotent(settings
     assert maintenance.check_bundle_restore(settings, first["backup_id"])["status"] == "verified"
 
 
-def test_retention_keeps_latest_three_and_does_not_manage_manual_backups(settings):
+def test_retention_keeps_latest_two_and_does_not_manage_manual_backups(settings):
     manual = create_backup(settings)
     manual_path = settings.data_dir / manual["backup_path"]
     original = manual_path.read_bytes()
     ids = [execute(settings, day)["backup_id"] for day in range(5)]
     state = read_state(settings.data_dir)
-    assert {row["id"] for row in state["bundles"]} == set(ids[-3:])
-    assert all(not bundle_directory(settings.data_dir, value).exists() for value in ids[:2])
+    assert {row["id"] for row in state["bundles"]} == set(ids[-2:])
+    assert all(not bundle_directory(settings.data_dir, value).exists() for value in ids[:3])
     assert manual_path.read_bytes() == original
     assert state["legacy"]["count"] == state["legacy"]["verified_count"] == 1
 

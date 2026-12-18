@@ -40,7 +40,7 @@ def _budget(ordered, candidates, max_bytes):
     }
 
 
-def select_local(entries, keep_count=3, max_bytes=4 * 1024**3):
+def select_local(entries, keep_count=2, max_bytes=4 * 1024**3):
     if type(keep_count) is not int or not 1 <= keep_count <= 100:
         raise ValueError("invalid_retention_count")
     ordered = _ordered(entries)

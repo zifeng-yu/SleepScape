@@ -293,7 +293,7 @@ status/plan-only只读，不建目录、不备份、不清理、不联网、不�
 
 | 私有.env配置 | 默认与用途 |
 | --- | --- |
-| `SLEEPSCAPE_MAINTENANCE_KEEP_COUNT` / `MAX_BYTES` | 3份 / 4294967296字节（4GiB）；仅受控成套包。表中缩写均保留相同SLEEPSCAPE_MAINTENANCE_前缀 |
+| `SLEEPSCAPE_MAINTENANCE_KEEP_COUNT` / `MAX_BYTES` | 2份 / 4294967296字节（4GiB）；仅受控成套包。表中缩写均保留相同SLEEPSCAPE_MAINTENANCE_前缀 |
 | `SLEEPSCAPE_MAINTENANCE_EXPORT_MODE` | disabled，另支持path、ssh；未配置不发外部请求 |
 | `SLEEPSCAPE_MAINTENANCE_EXPORT_PATH` | path为已挂载的私有绝对目录；ssh为远端已存在的私有绝对目录 |
 | `SLEEPSCAPE_MAINTENANCE_EXPORT_HOST` / `EXPORT_USER` / `EXPORT_PORT` | SSH主机、用户、端口（默认22），仅私有配置 |
@@ -340,6 +340,8 @@ sudo /opt/sleepscape-tools/release.py --revision <完整提交号>
 ```
 
 [发布程序](../deploy/release.py)先检查生产工作树中的已跟踪文件，再从 GitHub 获取提交。在独立环境按 `uv.lock` 导出带哈希的生产依赖，构建并安装该提交的 wheel。以服务账号从生产工作目录创建应用通过后，再短暂停用原本活动的两个定时器。若采集或维护正在运行，本次退出，等任务结束后重试。已有数据库先备份并临时恢复核验。随后切换源码及 `.venv`、重启 Web、验证本机健康端点并恢复定时器。启动或健康检查失败时恢复此前的代码与解释器。同一提交已在运行时只复检，Web 已停止时启动已有环境。回退程序沿用当前数据库，涉及不兼容数据迁移的版本必须另行处理。
+
+成功切换并通过健康检查后，发布器保留当前安装环境及切换前的环境，清理其余已识别且无进程引用的版本。更早的提交回退时按锁文件重新构建。同一提交重复发布仅执行健康检查及发布器同步，不新建备份。发布前单库副本在临时恢复核验通过后原子更新至 `data/backups/release/latest.sqlite3`，保留一份。它不包含运行账本，不代替日常成套备份。
 
 生产工作目录保持为 `/opt/sleepscape`。切换程序前，发布器还用候选解释器在只读快照中校验当前数据库，对不兼容索引或新生成的审计失败关闭；这也适用于回退。三个业务单元仍使用该目录的 `.venv` 入口。GitHub 保存公开程序；数据库、设备音频、备份、`.env` 与 `.secrets/` 留在云端原位。服务维持 `UMask=0077`，安装掩码 022 只用于公开程序。GitHub 仓库支持匿名 HTTPS 读取，生产机不需要 GitHub 写权限。
 

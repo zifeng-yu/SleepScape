@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     garmin_key_file: Path = Path(".secrets/garmin-personal-api-key")
     garmin_token_cache: Path = Path(".secrets/garmin-personal-api-bearer-token.json")
     garmin_lookback_days: int = Field(default=7, ge=1, le=31)
-    maintenance_keep_count: int = Field(default=3, ge=1, le=100)
+    maintenance_keep_count: int = Field(default=2, ge=1, le=100)
     maintenance_max_bytes: int = Field(default=4 * 1024**3, ge=1)
     maintenance_export_mode: Literal["disabled", "path", "ssh"] = "disabled"
     maintenance_export_path: Path | None = Field(default=None, repr=False)

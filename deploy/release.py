@@ -250,12 +250,28 @@ def healthy():
 def save_backup():
     run_as_service(
         APP / ".venv",
-        "from pathlib import Path; "
-        "from sleepscape.config import Settings; "
-        "from sleepscape.services.backup import create_backup, check_restore; "
-        "s=Settings(); b=create_backup(s); "
-        "r=check_restore(s, Path(b['backup_path'])); "
-        "raise SystemExit(0 if b['status']==r['status']=='verified' else 1)",
+        """
+from pathlib import Path
+from sleepscape.config import Settings
+from sleepscape.services.backup import backup_and_check_restore
+from sleepscape.storage.ledger import fsync_directory
+
+settings = Settings()
+saved, restored = backup_and_check_restore(settings)
+if not (saved['status'] == restored['status'] == 'verified' and restored['source_counts_match']):
+    raise RuntimeError('Unverified deployment backup')
+source = settings.data_dir / saved['backup_path']
+folder = source.parent / 'release'
+folder.mkdir(mode=0o700, exist_ok=True)
+dest = folder / 'latest.sqlite3'
+if folder.is_symlink() or dest.is_symlink() or any(
+    Path(str(dest) + suffix).exists() for suffix in ('-wal', '-shm', '-journal')
+):
+    raise RuntimeError('Unsafe deployment backup destination')
+os.replace(source, dest)
+fsync_directory(folder)
+fsync_directory(source.parent)
+""",
     )
 
 
@@ -278,6 +294,43 @@ def install_updater():
             shutil.copyfile(source, staged)
             staged.chmod(0o755)
             os.replace(staged, TOOLS / "release.py")
+
+
+def prune_releases(current, previous):
+    """Under the release lock, retain the active environment and its direct fallback."""
+    live = APP / ".venv"
+    if not live.is_symlink() or live.resolve(strict=True) != current or ENVIRONMENTS.is_symlink():
+        raise ValueError("Unexpected live environment")
+    candidates = []
+    for path in ENVIRONMENTS.iterdir():
+        if path in (current, previous) or not SHA.fullmatch(path.name):
+            continue
+        if path.is_symlink() or not (path / "pyvenv.cfg").is_file():
+            continue
+        if not (path / "lib/python3.12/site-packages/sleepscape/__init__.py").is_file():
+            continue
+        if any((path / name).exists() for name in PRIVATE):
+            continue
+        candidates.append(path)
+    if not candidates:
+        return
+    # An interactive job may still have an older interpreter or package open.
+    busy = set()
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            refs = (proc / "cmdline").read_bytes() + (proc / "maps").read_bytes()
+            for link in (proc / "cwd", proc / "exe", *(proc / "fd").iterdir()):
+                try:
+                    refs += os.fsencode(os.readlink(link))
+                except FileNotFoundError:
+                    continue
+            busy.update(path for path in candidates if os.fsencode(path) in refs)
+        except (ProcessLookupError, FileNotFoundError):
+            continue
+    for path in candidates:
+        if path not in busy and not path.is_symlink() and live.resolve(strict=True) == current:
+            shutil.rmtree(path)
+            print(f"Removed inactive release {path.name}")
 
 
 def deploy(revision, baseline):
@@ -331,6 +384,11 @@ def deploy(revision, baseline):
                 run("systemctl", "restart", WEB)
                 healthy()
             raise
+    if had_env:
+        try:
+            prune_releases(candidate, old_env)
+        except (OSError, ValueError) as exc:
+            print(f"Release cleanup incomplete: {exc}", file=sys.stderr)
     print(f"Running {target}; previous commit {old}")
 
 

@@ -232,3 +232,60 @@ def test_partial_build_recovery_preserves_active_environment(tmp_path, monkeypat
     with pytest.raises(InterruptedError, match="cancelled"):
         release.prepare(unused.name)
     assert not unused.exists() and active.exists()
+
+
+def test_cleanup_preserves_live_previous_and_unknown(installation):
+    old, target, _ = installation
+    root = release.ENVIRONMENTS
+    previous = root / old
+    active = root / target
+    release.switch_env(active, previous)
+    stale = root / ("c" * 40)
+    private = root / ("d" * 40)
+    for path in [active, previous, stale, private]:
+        package = path / "lib/python3.12/site-packages/sleepscape"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (path / "pyvenv.cfg").touch()
+    (private / "data").mkdir()
+    link = root / ("b" * 40)
+    link.symlink_to(active)
+    unknown = root / ("a" * 40)
+    unknown.mkdir()
+    with pytest.raises(ValueError):
+        release.prune_releases(previous, active)
+    assert stale.exists()
+    release.prune_releases(active, previous)
+    assert not stale.exists()
+    assert all(p.exists() for p in [active, previous, link, private, unknown])
+
+
+def test_deployment_backup_rotates_only_after_verification(tmp_path, monkeypatch):
+    from sleepscape import config
+    from sleepscape.services import backup
+
+    settings = config.Settings(_env_file=None, data_dir=tmp_path)
+    assert settings.maintenance_keep_count == 2
+    monkeypatch.setattr(config, "Settings", lambda: settings)
+    path = tmp_path / "backups"
+    path.mkdir()
+    manual = path / "manual.sqlite3"
+    manual.touch()
+    source = path / "new.sqlite3"
+    dest = path / "release/latest.sqlite3"
+    restored = dict(status="verified", source_counts_match=True)
+
+    def save(_):
+        return dict(status="verified", backup_path="backups/new.sqlite3"), restored
+
+    monkeypatch.setattr(backup, "backup_and_check_restore", save)
+    monkeypatch.setattr(release, "run_as_service", lambda env, code: exec(code, {"os": release.os}))
+    for value in [b"first", b"second"]:
+        source.write_bytes(value)
+        release.save_backup()
+        assert dest.read_bytes() == value and not source.exists()
+    restored["source_counts_match"] = False
+    source.write_bytes(b"incomplete")
+    with pytest.raises(RuntimeError):
+        release.save_backup()
+    assert dest.read_bytes() == b"second" and manual.exists()
